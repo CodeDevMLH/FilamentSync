@@ -1,0 +1,303 @@
+@page "/"
+@implements IDisposable
+@inject DesktopScannerService Scanner
+@inject DesktopSettingsService Settings
+@inject IInventoryBackendResolver Backends
+@inject FilamentCatalogService CatalogService
+@inject DesktopToastService Toasts
+
+<PageHeader Title="@L.T("main.title")" Icon="@(activeTab == ScanTab.Nfc ? Lucide.Nfc : Lucide.QrCode)">
+    <Subtitle>
+        <span class="dot @StatusDot"></span> @StatusText
+    </Subtitle>
+</PageHeader>
+
+<div class="stack">
+
+    <div class="segmented compact" role="tablist">
+        <button type="button" role="tab" aria-selected="@(activeTab == ScanTab.Nfc)" class="@(activeTab == ScanTab.Nfc ? "selected" : null)" @onclick="() => activeTab = ScanTab.Nfc">
+            <Blazicon Svg="Lucide.Nfc" /> <span>@L.T("main.nfc")</span>
+        </button>
+        <button type="button" role="tab" aria-selected="@(activeTab == ScanTab.Barcode)" class="@(activeTab == ScanTab.Barcode ? "selected" : null)" @onclick="() => activeTab = ScanTab.Barcode">
+            <Blazicon Svg="Lucide.QrCode" /> <span>@L.T("nav.manual")</span>
+        </button>
+    </div>
+
+    @if (activeTab == ScanTab.Nfc)
+    {
+        <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@Scanner.ErrorMessage" />
+        <Banner Kind="caution" Label="@L.T("common.warning")" Icon="Lucide.TriangleExclamationPoint" Message="@Scanner.WarningMessage" />
+        <Banner Kind="success" Label="@L.T("common.success")" Icon="Lucide.CircleCheck" Message="@Scanner.SuccessMessage" />
+        <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@Scanner.InfoMessage" />
+
+        @if (Scanner.ActiveSpool != null)
+        {
+            <div class="card spool-card">
+                <div class="card-header">
+                    <div class="section-title" style="margin: 0;">@L.T("main.spool")</div>
+                    <button type="button" class="btn btn-accent-outline btn-sm" @onclick="QuickMoveAsync">
+                        <Blazicon Svg="Lucide.MapPin" /> @L.T("inv.move_to", QuickLocationTarget)
+                    </button>
+                </div>
+
+                <div class="spool-head">
+                    <div class="spool-head-text">
+                        <div class="spool-title">
+                            <span>@(Scanner.ActiveSpool.Material ?? L.T("main.spool_info"))</span>
+                            @if (!string.IsNullOrEmpty(Scanner.ActiveSpool.DisplaySubtype))
+                            {
+                                <span class="spool-subtype">@Scanner.ActiveSpool.DisplaySubtype</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrEmpty(Scanner.ActiveSpool.TrayUid))
+                        {
+                            <div class="small subtle mono">@Scanner.ActiveSpool.TrayUid</div>
+                        }
+                    </div>
+                </div>
+
+                <form class="form-grid" @onsubmit="SaveSpoolAsync" @onsubmit:preventDefault>
+                    <FormField Label="@L.T("edit.weight")" Icon="Lucide.Weight">
+                        <input type="number" step="any" min="0" @bind="Scanner.EditWeight" />
+                    </FormField>
+                    <FormField Label="@L.T("edit.empty_weight")" Icon="Lucide.Cylinder">
+                        <input type="number" step="any" min="0" @bind="Scanner.EditEmptyWeight" />
+                    </FormField>
+                    <FormField Label="@L.T("edit.price")" Icon="Lucide.Tag">
+                        <input type="number" step="any" min="0" @bind="Scanner.EditPrice" />
+                    </FormField>
+                    <FormField Label="@L.T("edit.location")" Icon="Lucide.MapPin">
+                        <input type="text" @bind="Scanner.EditLocation" />
+                    </FormField>
+                    <div class="form-actions span-2">
+                        <button type="button" class="btn btn-tertiary" @onclick="Scanner.CloseSpool">@L.T("common.cancel")</button>
+                        <button type="submit" class="btn btn-primary"><Blazicon Svg="Lucide.Save" /> @L.T("common.save")</button>
+                    </div>
+                </form>
+            </div>
+        }
+        else
+        {
+            <div class="card ready">
+                <div class="ready-icon"><Blazicon Svg="Lucide.Nfc" /></div>
+                <div>
+                    <div class="ready-title">@(Scanner.ReaderConnected ? L.T("main.ready_title") : "PC/SC NFC Reader")</div>
+                    <div class="muted small">
+                        @(Scanner.ReaderConnected ? Scanner.ReaderStatus : (string.IsNullOrEmpty(Scanner.ReaderStatus) ? L.T("main.nfc_off_desc") : Scanner.ReaderStatus))
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="card">
+            <ToggleRow Title="@L.T("main.override_location")"
+                       Description="@L.T("main.override_location_desc")"
+                       Value="Settings.Current.OverrideLocationOnRead"
+                       ValueChanged="v => { Settings.Current.OverrideLocationOnRead = v; Settings.Save(); }" />
+        </div>
+    }
+    else
+    {
+        @if (!IsBambuddy)
+        {
+            <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@L.T("barcode.need_bambuddy")" />
+        }
+
+        <div class="card">
+            <form class="field-row" @onsubmit="LookupBarcodeAsync" @onsubmit:preventDefault>
+                <FormField Label="@L.T("barcode.code_label")" Icon="Lucide.Hash" HasValue="!string.IsNullOrEmpty(barcodeInput)" OnClear="() => barcodeInput = string.Empty">
+                    <input type="text" placeholder="EAN / UPC / SKU (USB-Scanner + Enter)" autocomplete="off" @bind="barcodeInput" />
+                </FormField>
+                <button type="submit" class="btn btn-primary" disabled="@(lookingUpBarcode || string.IsNullOrWhiteSpace(barcodeInput))">
+                    <Blazicon Svg="Lucide.Search" /> @(lookingUpBarcode ? L.T("barcode.looking_up") : L.T("barcode.lookup_btn"))
+                </button>
+            </form>
+        </div>
+
+        @if (lookingUpBarcode)
+        {
+            <div class="card connecting">
+                <div class="spinner"></div>
+                @L.T("barcode.searching_db")
+            </div>
+        }
+
+        <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@barcodeError" />
+        <Banner Kind="success" Label="@L.T("common.success")" Icon="Lucide.CircleCheck" Message="@barcodeSuccess" />
+        <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@barcodeInfo" />
+
+        @if (lastCreatedSpoolId.HasValue)
+        {
+            <div class="card">
+                <div class="card-actions">
+                    <a class="btn btn-outline btn-sm" href="tag-write"><Blazicon Svg="Lucide.Tag" /> @L.T("barcode.next_write_tag")</a>
+                    <a class="btn btn-outline btn-sm" href="ams/@lastCreatedSpoolId.Value"><Blazicon Svg="Lucide.Server" /> @L.T("barcode.next_assign_ams")</a>
+                </div>
+            </div>
+        }
+
+        <div class="card">
+            <div class="section-title">@L.T("barcode.details")</div>
+            <form class="form-grid" @onsubmit="AddBarcodeSpoolAsync" @onsubmit:preventDefault>
+                <FormField Label="@L.T("barcode.brand")" Icon="Lucide.Tag"><input type="text" @bind="barcodeEntry.Brand" /></FormField>
+                <FormField Label="@L.T("barcode.material")" Icon="Lucide.Package"><input type="text" @bind="barcodeEntry.Material" /></FormField>
+                <FormField Label="@L.T("barcode.subtype")" Icon="Lucide.Tag"><input type="text" @bind="barcodeEntry.Subtype" /></FormField>
+                <FormField Label="@L.T("barcode.color_name")" Icon="Lucide.Tag"><input type="text" @bind="barcodeEntry.ColorName" /></FormField>
+
+                <ColorPickerField Label="@L.T("barcode.color_hex")"
+                                  Placeholder="FF0000FF"
+                                  AppendAlpha="true"
+                                  @bind-Value="barcodeEntry.Rgba"
+                                  ColorNameSelected="n => { if (string.IsNullOrWhiteSpace(barcodeEntry.ColorName)) barcodeEntry.ColorName = n; }" />
+
+                <div class="span-2">
+                    <CustomSelect Label="@L.T("barcode.effect")" Icon="Lucide.Tag" Value="@(barcodeEntry.EffectType ?? string.Empty)" ValueChanged="v => barcodeEntry.EffectType = string.IsNullOrEmpty(v) ? null : v" Options="EffectOptions" />
+                </div>
+
+                <FormField Label="@L.T("barcode.label_weight")" Icon="Lucide.Weight"><input type="number" min="50" step="50" @bind="barcodeEntry.LabelWeight" /></FormField>
+                <FormField Label="@L.T("barcode.core_weight")" Icon="Lucide.Cylinder"><input type="number" min="0" @bind="barcodeEntry.CoreWeight" /></FormField>
+                <FormField Label="@L.T("barcode.temp_min")" Icon="Lucide.Hash"><input type="number" min="150" max="400" @bind="barcodeEntry.NozzleTempMin" /></FormField>
+                <FormField Label="@L.T("barcode.temp_max")" Icon="Lucide.Hash"><input type="number" min="150" max="400" @bind="barcodeEntry.NozzleTempMax" /></FormField>
+                <FormField Label="@L.T("edit.price")" Icon="Lucide.Tag"><input type="number" step="any" min="0" @bind="barcodePrice" /></FormField>
+                <FormField Label="@L.T("barcode.quantity")" Icon="Lucide.Hash"><input type="number" min="1" max="50" @bind="barcodeQuantity" /></FormField>
+                <FormField Label="@L.T("edit.location")" Icon="Lucide.MapPin"><input type="text" @bind="barcodeLocation" /></FormField>
+                <FormField Label="@L.T("barcode.note")" Icon="Lucide.ScrollText"><input type="text" @bind="barcodeNote" /></FormField>
+
+                <div class="form-actions span-2">
+                    <button type="submit" class="btn btn-primary btn-block" disabled="@(addingBarcode || !IsBambuddy)">
+                        <Blazicon Svg="Lucide.Save" /> @(addingBarcode ? L.T("barcode.adding") : L.T("barcode.add_btn"))
+                    </button>
+                </div>
+            </form>
+        </div>
+    }
+
+</div>
+
+@code {
+    private enum ScanTab { Nfc, Barcode }
+    private ScanTab activeTab = ScanTab.Nfc;
+
+    private string barcodeInput = string.Empty;
+    private BarcodeFilamentMatch barcodeEntry = new() { Material = "PLA", LabelWeight = 1000, CoreWeight = BambuddyManager.CoreWeight };
+    private decimal? barcodePrice;
+    private string? barcodeLocation;
+    private string? barcodeNote;
+    private int barcodeQuantity = 1;
+    private bool lookingUpBarcode;
+    private bool addingBarcode;
+    private string? barcodeError;
+    private string? barcodeSuccess;
+    private string? barcodeInfo;
+    private int? lastCreatedSpoolId;
+
+    private static readonly IReadOnlyList<CustomSelect.SelectOption> EffectOptions =
+    [
+        new("", "-"), new("matte", "Matte"), new("silk", "Silk"), new("sparkle", "Sparkle"),
+        new("galaxy", "Galaxy"), new("glow", "Glow"), new("wood", "Wood"), new("marble", "Marble"),
+        new("metal", "Metal"), new("translucent", "Translucent"), new("gradient", "Gradient"),
+        new("dual-color", "Dual Color"), new("tri-color", "Tri Color"), new("multicolor", "Multicolor")
+    ];
+
+    private bool IsBambuddy => Settings.Current.InventoryBackend == InventoryBackend.Bambuddy;
+
+    private string QuickLocationTarget => !string.IsNullOrWhiteSpace(Settings.Current.DefaultLocation)
+        ? Settings.Current.DefaultLocation.Trim()
+        : (L.Current == AppLanguage.German ? "Lager" : "Storage");
+
+    private string BarcodeColorPickerValue
+    {
+        get
+        {
+            var raw = (barcodeEntry.Rgba ?? "FFFFFF").Trim().TrimStart('#');
+            return raw.Length >= 6 && raw[..6].All(Uri.IsHexDigit) ? $"#{raw[..6]}" : "#FFFFFF";
+        }
+        set
+        {
+            var hex = (value ?? "#FFFFFF").Trim().TrimStart('#').ToUpperInvariant();
+            if (hex.Length == 6) barcodeEntry.Rgba = $"{hex}FF";
+        }
+    }
+
+    private string StatusDot => Scanner.Connecting ? "info" : Scanner.ErrorMessage != null ? "error" : !Scanner.ReaderConnected ? "caution" : "success";
+
+    private string StatusText => Scanner.Connecting
+        ? L.T("status.connecting_to", Settings.Current.InventoryBackend.DisplayName())
+        : Scanner.ErrorMessage != null
+            ? L.T("status.needs_attention")
+            : !Scanner.ReaderConnected ? L.T("status.nfc_disabled") : L.T("status.ready");
+
+    private (string Kind, string Text) BackendPill => Settings.Current.InventoryBackend == InventoryBackend.NoBackend
+        ? ("primary", L.T("status.on_device"))
+        : Scanner.Connecting ? ("info", L.T("status.connecting"))
+        : Scanner.BackendStatus == ManagerStatusType.Ready ? ("success", L.T("status.connected"))
+        : Scanner.BackendStatus == ManagerStatusType.ApiUrlMissing ? ("error", L.T("status.url_missing"))
+        : ("error", L.T("status.unreachable"));
+
+    protected override void OnInitialized()
+    {
+        barcodePrice = Settings.Current.DefaultPrice;
+        barcodeLocation = Settings.Current.DefaultLocation;
+        barcodeEntry.CoreWeight = Settings.Current.DefaultEmptyWeight;
+        Scanner.StateChanged += OnStateChanged;
+    }
+
+    private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private Task SaveSpoolAsync() => Scanner.SaveSpoolEditAsync();
+
+    private async Task QuickMoveAsync()
+    {
+        var target = QuickLocationTarget;
+        if (await Scanner.QuickMoveCurrentSpoolAsync(target))
+            Toasts.Show(L.T("inv.move_to", target), ToastKind.Success);
+    }
+
+    private async Task LookupBarcodeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(barcodeInput)) return;
+        lookingUpBarcode = true;
+        barcodeError = null; barcodeSuccess = null; barcodeInfo = null; lastCreatedSpoolId = null;
+        StateHasChanged();
+        await Task.Yield();
+
+        try
+        {
+            var source = Settings.Current.FilamentCatalogSource;
+            var match = await CatalogService.LookupBarcodeAsync(barcodeInput, source);
+            if (match != null)
+            {
+                barcodeEntry = match;
+                barcodeEntry.CoreWeight ??= Settings.Current.DefaultEmptyWeight;
+                barcodeInfo = L.T("barcode.found", match.Source ?? source.DisplayName());
+            }
+            else barcodeInfo = L.T("barcode.not_found");
+        }
+        catch (Exception ex) { barcodeError = ex.Message; }
+        finally { lookingUpBarcode = false; }
+    }
+
+    private async Task AddBarcodeSpoolAsync()
+    {
+        if (!IsBambuddy || Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        addingBarcode = true; barcodeError = null; barcodeSuccess = null;
+
+        try
+        {
+            if (!bambuddy.IsInitialized) await bambuddy.Init();
+            var created = await bambuddy.CreateSpoolsFromBarcodeAsync(barcodeEntry, barcodePrice, barcodeLocation, barcodeNote, barcodeQuantity);
+            if (created.Count > 0)
+            {
+                if (!string.IsNullOrWhiteSpace(barcodeInput)) CatalogService.SaveLearnedBarcode(barcodeInput, barcodeEntry);
+                lastCreatedSpoolId = created[0].Id;
+                barcodeSuccess = L.T("barcode.added_ok", created.Count);
+                Toasts.Show(barcodeSuccess, ToastKind.Success);
+            }
+            else barcodeError = L.T("msg.bambuddy_not_connected");
+        }
+        catch (Exception ex) { barcodeError = ex.Message; }
+        finally { addingBarcode = false; }
+    }
+
+    public void Dispose() => Scanner.StateChanged -= OnStateChanged;
+}

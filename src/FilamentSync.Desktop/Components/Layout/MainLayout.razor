@@ -1,0 +1,98 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject DesktopSettingsService Settings
+
+<div class="app-shell @(menuOpen ? "menu-open" : null)"
+     data-theme="@Settings.Current.AppThemeMode.ToString().ToLowerInvariant()"
+     data-accent="@Settings.Current.AppAccentColor"
+     data-text-scale="@Settings.Current.TextScale"
+     style="--text-scale: @Settings.Current.TextScale.Factor().ToString(CultureInfo.InvariantCulture)">
+
+    <header class="topbar">
+        <a class="brand" href="">
+            <img src="img/logo.svg" alt="" />
+            <span class="brand-name">FilamentSync</span>
+        </a>
+        <div class="topbar-spacer"></div>
+        <a class="btn-icon" href="logs" aria-label="@L.T("nav.logs")" title="@L.T("nav.logs")"><Blazicon Svg="Lucide.ScrollText" /></a>
+        <a class="btn-icon" href="settings" aria-label="@L.T("nav.settings")" title="@L.T("nav.settings")"><Blazicon Svg="Lucide.Settings" /></a>
+    </header>
+
+    <div class="sidebar-backdrop" @onclick="() => menuOpen = false"></div>
+
+    <aside class="sidebar">
+        <div class="sidebar-inner">
+            <a class="brand" href="">
+                <img src="img/logo.svg" alt="" />
+                <span class="brand-name">FilamentSync</span>
+            </a>
+
+            <nav class="nav">
+                <NavLink class="nav-item" href="" Match="NavLinkMatch.All"><Blazicon Svg="Lucide.Nfc" /> @L.T("nav.scanner")</NavLink>
+                <NavLink class="nav-item" href="inventory"><Blazicon Svg="Lucide.Boxes" /> @L.T("nav.inventory")</NavLink>
+                <NavLink class="nav-item" href="tag-write"><Blazicon Svg="Lucide.Tag" /> @L.T("nav.tag_write")</NavLink>
+                <NavLink class="nav-item" href="ams"><Blazicon Svg="Lucide.Server" /> @L.T("nav.ams")</NavLink>
+                <NavLink class="nav-item" href="settings"><Blazicon Svg="Lucide.Settings" /> @L.T("nav.settings")</NavLink>
+                <NavLink class="nav-item" href="logs"><Blazicon Svg="Lucide.ScrollText" /> @L.T("nav.logs")</NavLink>
+            </nav>
+
+            <div class="sidebar-footer">FilamentSync Desktop v@(AppVersion)</div>
+        </div>
+    </aside>
+
+    <main class="content">
+        <div class="page">
+            @Body
+        </div>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Main navigation">
+        <NavLink class="bottom-nav-item" href="" Match="NavLinkMatch.All">
+            <Blazicon Svg="Lucide.Nfc" />
+            <span>@L.T("nav.scanner")</span>
+        </NavLink>
+        <NavLink class="bottom-nav-item" href="inventory">
+            <Blazicon Svg="Lucide.Boxes" />
+            <span>@L.T("nav.inventory")</span>
+        </NavLink>
+        <NavLink class="bottom-nav-item" href="tag-write">
+            <Blazicon Svg="Lucide.Tag" />
+            <span>@L.T("nav.tag_write")</span>
+        </NavLink>
+        <NavLink class="bottom-nav-item" href="ams">
+            <Blazicon Svg="Lucide.Server" />
+            <span>@L.T("nav.ams")</span>
+        </NavLink>
+    </nav>
+
+    <ToastHost />
+</div>
+
+@code {
+    private bool menuOpen;
+    private static readonly string AppVersion =
+        typeof(MainLayout).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.2.0";
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        Settings.SettingsChanged += OnChanged;
+        L.LanguageChanged += OnChanged;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        menuOpen = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        Settings.SettingsChanged -= OnChanged;
+        L.LanguageChanged -= OnChanged;
+    }
+}

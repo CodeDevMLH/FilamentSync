@@ -1,0 +1,14 @@
+@page "/logs"
+@inherits ObservingComponentBase
+@inject LogsPageViewModel Vm
+@inject ScannerService Scanner
+
+<PageHeader Title="@L.T("logs.title")" Icon="Lucide.ScrollText">
+    <Subtitle>@L.T(Vm.Logs.Count == 1 ? "logs.count_one" : "logs.count_many", Vm.Logs.Count)</Subtitle>
+</PageHeader>
+
+<LogPanel Logs="Vm.Logs" Full="true" OnClear="Vm.Logs.Clear" OnDownload="Scanner.ExportLogsAsync" />
+
+@code {
+    protected override void OnInitialized() => ObserveCollection(Vm.Logs);
+}

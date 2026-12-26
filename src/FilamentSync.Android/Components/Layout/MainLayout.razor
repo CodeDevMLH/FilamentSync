@@ -1,0 +1,106 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
+@inject AppNavigation AppNavigation
+@inject IJSRuntime Js
+@using BambuMan.UI.Settings
+
+@* Theme, accent colour and text size live on the shell so every page, dialog and toast reacts immediately. *@
+<div class="app-shell"
+     data-theme="@themeMode.ToString().ToLowerInvariant()"
+     data-accent="@accentColor"
+     data-text-scale="@textScale"
+     style="--text-scale: @textScale.Factor().ToString(CultureInfo.InvariantCulture)">
+
+    <header class="topbar">
+        <a class="brand" href="">
+            <img src="img/logo.svg" alt="" />
+            <span class="brand-name">FilamentSync</span>
+        </a>
+        <div class="topbar-spacer"></div>
+        <a class="btn-icon" href="logs" aria-label="@L.T("nav.logs")" title="@L.T("nav.logs")"><Blazicon Svg="Lucide.ScrollText" /></a>
+        <a class="btn-icon" href="settings" aria-label="@L.T("nav.settings")" title="@L.T("nav.settings")"><Blazicon Svg="Lucide.Settings" /></a>
+    </header>
+
+    <NavMenu />
+
+    <main class="content">
+        <div class="page">
+            @Body
+        </div>
+    </main>
+
+    <nav class="bottom-nav" aria-label="Main navigation">
+        <NavLink class="bottom-nav-item" href="" Match="NavLinkMatch.All">
+            <Blazicon Svg="Lucide.Nfc" />
+            <span>@L.T("nav.scanner")</span>
+        </NavLink>
+        <NavLink class="bottom-nav-item" href="@InventoryRoute">
+            <Blazicon Svg="Lucide.Boxes" />
+            <span>@L.T("nav.inventory")</span>
+        </NavLink>
+        <NavLink class="bottom-nav-item" href="tag-write">
+            <Blazicon Svg="Lucide.Tag" />
+            <span>@L.T("nav.tag_write")</span>
+        </NavLink>
+        <NavLink class="bottom-nav-item" href="ams">
+            <Blazicon Svg="Lucide.Server" />
+            <span>@L.T("nav.ams")</span>
+        </NavLink>
+    </nav>
+
+    <ToastHost />
+</div>
+
+@code {
+    private TextScale textScale;
+    private AppThemeMode themeMode;
+    private AppAccentColor accentColor;
+
+    private static string InventoryRoute =>
+        SettingsPage.GetInventoryBackend() == InventoryBackend.NoBackend ? "spools" : "inventory";
+
+    protected override void OnInitialized()
+    {
+        LoadAppearance();
+        L.Current = SettingsPage.GetAppLanguage();
+
+        AppNavigation.Attach(Navigation);
+        Navigation.LocationChanged += OnLocationChanged;
+        SettingsPage.SettingsChanged += OnSettingsChanged;
+        L.LanguageChanged += OnLanguageChanged;
+    }
+
+    private void LoadAppearance()
+    {
+        textScale = SettingsPage.GetTextScale();
+        themeMode = SettingsPage.GetAppThemeMode();
+        accentColor = SettingsPage.GetAppAccentColor();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _ = ClearEditingAsync();
+        StateHasChanged();
+    }
+
+    private async Task ClearEditingAsync()
+    {
+        try { await Js.InvokeVoidAsync("bambuman.clearEditing"); } catch { /* ignore */ }
+    }
+
+    private void OnLanguageChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnSettingsChanged()
+    {
+        LoadAppearance();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        SettingsPage.SettingsChanged -= OnSettingsChanged;
+        L.LanguageChanged -= OnLanguageChanged;
+    }
+}

@@ -1,0 +1,71 @@
+@* Modern touch-friendly dropdown picker replacing the legacy native Android <select>. *@
+
+<div class="field">
+    @if (!string.IsNullOrEmpty(Label))
+    {
+        <label class="field-label">
+            @if (Icon != null)
+            {
+                <Blazicon Svg="Icon" />
+            }
+            @Label
+        </label>
+    }
+
+    <div class="custom-select">
+        <button type="button" class="custom-select-trigger" aria-expanded="@open" @onclick="Toggle">
+            <span>@SelectedLabel</span>
+            <Blazicon Svg="Lucide.ChevronDown" />
+        </button>
+
+        @if (open)
+        {
+            <div class="custom-select-backdrop" @onclick="() => open = false"></div>
+            <div class="custom-select-menu" role="listbox">
+                @foreach (var option in Options)
+                {
+                    var isSelected = string.Equals(option.Value, Value, StringComparison.OrdinalIgnoreCase);
+                    <button type="button" role="option" aria-selected="@isSelected" class="custom-select-option @(isSelected ? "selected" : null)" @onclick="() => SelectAsync(option.Value)">
+                        <div>
+                            <div>@option.Label</div>
+                            @if (!string.IsNullOrEmpty(option.Sublabel))
+                            {
+                                <div class="small subtle">@option.Sublabel</div>
+                            }
+                        </div>
+                        @if (isSelected)
+                        {
+                            <Blazicon Svg="Lucide.CircleCheck" />
+                        }
+                    </button>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private bool open;
+
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public SvgIcon? Icon { get; set; }
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public IEnumerable<SelectOption> Options { get; set; } = [];
+    [Parameter] public string Placeholder { get; set; } = "-";
+
+    private string SelectedLabel =>
+        Options.FirstOrDefault(o => string.Equals(o.Value, Value, StringComparison.OrdinalIgnoreCase))?.Label ?? Placeholder;
+
+    private void Toggle() => open = !open;
+
+    private async Task SelectAsync(string value)
+    {
+        open = false;
+        if (string.Equals(Value, value, StringComparison.OrdinalIgnoreCase)) return;
+        Value = value;
+        await ValueChanged.InvokeAsync(value);
+    }
+
+    public record SelectOption(string Value, string Label, string? Sublabel = null);
+}

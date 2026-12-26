@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <!-- Exe by default (Linux/macOS); WinExe on Windows so no black console window opens behind the app -->
+    <OutputType>Exe</OutputType>
+    <OutputType Condition="$(RuntimeIdentifier.StartsWith('win')) OR ('$(RuntimeIdentifier)' == '' AND $([MSBuild]::IsOSPlatform('Windows')))">WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>FilamentSync.Desktop</RootNamespace>
+    <AssemblyName>FilamentSync</AssemblyName>
+    <Authors>CodeDevMLH</Authors>
+    <Product>FilamentSync</Product>
+    <ApplicationIcon Condition="$(RuntimeIdentifier.StartsWith('win')) OR ('$(RuntimeIdentifier)' == '' AND $([MSBuild]::IsOSPlatform('Windows')))">..\..\assets\icons\filamentsync.ico</ApplicationIcon>
+    <EnableDefaultCssItems>false</EnableDefaultCssItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Blazicons.Lucide" Version="3.2.13" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="PCSC" Version="7.0.1" />
+    <PackageReference Include="PCSC.Iso7816" Version="7.0.1" />
+    <PackageReference Include="Photino.Blazor" Version="4.0.13" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bambuddy.Api\Bambuddy.Api.csproj" />
+    <ProjectReference Include="..\FilamentSync.Shared\FilamentSync.Shared.csproj" />
+    <ProjectReference Include="..\SpoolMan.Api\SpoolMan.Api.csproj" />
+  </ItemGroup>
+
+  <!-- Reuse shared FilamentSync stylesheet, JS helpers & central icons with zero duplication -->
+  <ItemGroup>
+    <Content Include="..\FilamentSync.Android\wwwroot\css\app.css" Link="wwwroot\css\app.css" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\FilamentSync.Android\wwwroot\js\app.js" Link="wwwroot\js\app.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\icons\logo.svg" Link="wwwroot\img\logo.svg" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\icons\logo.png" Link="logo.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\icons\filamentsync.ico" Link="filamentsync.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

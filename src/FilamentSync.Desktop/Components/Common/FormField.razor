@@ -1,0 +1,31 @@
+<div class="field @Class">
+    @if (!string.IsNullOrEmpty(Label))
+    {
+        <label class="field-label">@Label</label>
+    }
+    <div class="input-wrap @(string.IsNullOrEmpty(Error) ? null : "invalid")">
+        @if (Icon != null)
+        {
+            <Blazicon Svg="Icon" class="input-icon" />
+        }
+        @ChildContent
+        @if (HasValue && OnClear.HasDelegate)
+        {
+            <button type="button" class="input-clear" aria-label="Clear" @onclick="OnClear"><Blazicon Svg="Lucide.CircleX" /></button>
+        }
+    </div>
+    @if (!string.IsNullOrEmpty(Error))
+    {
+        <div class="field-error">@Error</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public SvgIcon? Icon { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public bool HasValue { get; set; }
+    [Parameter] public EventCallback OnClear { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

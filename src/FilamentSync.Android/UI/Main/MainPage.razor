@@ -1,0 +1,276 @@
+@page "/"
+@inherits ObservingComponentBase
+
+<PageHeader Title="@L.T("main.title")" Icon="@(activeTab == ScanTab.Nfc ? Lucide.Nfc : Lucide.QrCode)">
+    <Subtitle>
+        <span class="dot @StatusDot"></span> @StatusText
+    </Subtitle>
+    <Actions>
+        @if (Vm.IsTest && activeTab == ScanTab.Nfc)
+        {
+            <button class="btn btn-outline" @onclick="Scanner.TestTagAsync"><Blazicon Svg="Lucide.FlaskConical" /> @L.T("main.test_tag")</button>
+        }
+    </Actions>
+</PageHeader>
+
+<div class="stack">
+
+    @* Merged NFC + Manual/Barcode scanner switcher *@
+    <div class="segmented compact" role="tablist" aria-label="@L.T("main.title")">
+        <button type="button" role="tab" aria-selected="@(activeTab == ScanTab.Nfc)" class="@(activeTab == ScanTab.Nfc ? "selected" : null)" @onclick="() => activeTab = ScanTab.Nfc">
+            <Blazicon Svg="Lucide.Nfc" /> <span>@L.T("main.nfc")</span>
+        </button>
+        <button type="button" role="tab" aria-selected="@(activeTab == ScanTab.Barcode)" class="@(activeTab == ScanTab.Barcode ? "selected" : null)" @onclick="() => activeTab = ScanTab.Barcode">
+            <Blazicon Svg="Lucide.QrCode" /> <span>@L.T("nav.manual")</span>
+        </button>
+    </div>
+
+    @if (activeTab == ScanTab.Nfc)
+    {
+        @if (Vm.SpoolmanConnecting)
+        {
+            <div class="card connecting">
+                <div class="spinner"></div>
+                @L.T("main.connecting")
+            </div>
+        }
+
+        @if (Vm.HasInventoryItems)
+        {
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title"><Blazicon Svg="Lucide.Package" /> @L.T("main.session_scans")</div>
+                    <button class="btn btn-secondary btn-sm" @onclick="Scanner.ClearInventoryAsync"><Blazicon Svg="Lucide.Eraser" /> @L.T("main.clear_inventory")</button>
+                </div>
+                <div class="chips">
+                    @foreach (var item in InventoryService.Inventory)
+                    {
+                        <span class="chip" style="background: @item.Color">@item.Material <span class="chip-count">× @item.Quantity</span></span>
+                    }
+                </div>
+            </div>
+        }
+
+        <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@Vm.ErrorMessage" />
+        <Banner Kind="caution" Label="@L.T("common.warning")" Icon="Lucide.TriangleExclamationPoint" Message="@Vm.WarningMessage" />
+        <Banner Kind="success" Label="@L.T("common.success")" Icon="Lucide.CircleCheck" Message="@Vm.SuccessMessage" />
+        <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@Vm.InfoMessage" />
+
+        @if (Vm.ShowSpoolEdit)
+        {
+            <div class="card spool-card">
+                <div class="card-header">
+                    <div class="section-title" style="margin: 0;">@L.T("main.spool")</div>
+                    <button type="button" class="btn btn-accent-outline btn-sm" @onclick="QuickMoveToDefaultLocationAsync">
+                        <Blazicon Svg="Lucide.MapPin" /> @L.T("inv.move_to", QuickLocationTarget)
+                    </button>
+                </div>
+
+                <div class="spool-head">
+                    <SpoolSwatch Info="SpoolColors" />
+                    <div class="spool-head-text">
+                        <div class="spool-title">
+                            <span>@(Vm.Spool?.Material ?? L.T("main.spool_info"))</span>
+                            @if (!string.IsNullOrEmpty(Vm.Spool?.DisplaySubtype))
+                            {
+                                <span class="spool-subtype">@Vm.Spool.DisplaySubtype</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrEmpty(Vm.Spool?.TrayUid))
+                        {
+                            <div class="small subtle mono">@Vm.Spool.TrayUid</div>
+                        }
+                    </div>
+                </div>
+
+                <SpoolEditForm @ref="spoolEditForm" Model="Vm.SpoolEdit" Fields="Vm.EditFields" Locations="Vm.ExistingLocations" OnSave="SaveAsync" OnCancel="Scanner.CloseSpool" />
+            </div>
+        }
+
+        @* Read-only counterpart of the card above, shown when the backend can't save edits. *@
+        @if (Vm.ShowSpoolInfo && Vm.SpoolInfo != null)
+        {
+            <SpoolInfoCard Info="Vm.SpoolInfo" OnClose="Scanner.CloseSpool" />
+        }
+
+        @if (!Vm.SpoolmanConnecting && !Vm.ShowSpoolEdit && !Vm.ShowSpoolInfo)
+        {
+            <div class="card ready">
+                <div class="ready-icon"><Blazicon Svg="Lucide.Nfc" /></div>
+                <div>
+                    <div class="ready-title">@(Vm.NfcIsEnabled ? L.T("main.ready_title") : L.T("main.nfc_off_title"))</div>
+                    <div class="muted small">
+                        @(Vm.NfcIsEnabled ? L.T("main.ready_desc") : L.T("main.nfc_off_desc"))
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (Vm.ShowLocalSpools)
+        {
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title"><Blazicon Svg="Lucide.Boxes" /> @Vm.LocalSpoolsText <span class="pill primary">@Vm.LocalSpoolsCount</span></div>
+                    <div class="card-actions">
+                        @if (Vm.LocalSpoolsStored)
+                        {
+                            <a class="btn btn-secondary btn-sm" href="spools"><Blazicon Svg="Lucide.List" /> @L.T("main.list")</a>
+                            <button class="btn btn-secondary btn-sm" @onclick="Scanner.ImportCsvAsync"><Blazicon Svg="Lucide.FileUp" /> @L.T("main.import_csv")</button>
+                        }
+                        <button class="btn btn-secondary btn-sm" @onclick="Scanner.ExportCsvAsync"><Blazicon Svg="Lucide.FileDown" /> @L.T("main.export_csv")</button>
+                    </div>
+                </div>
+                <div class="small subtle">
+                    @(Vm.LocalSpoolsStored ? L.T("main.stored_hint") : L.T("main.session_hint"))
+                </div>
+            </div>
+        }
+
+        @if (Vm.ShowInventoryOptions)
+        {
+            <div class="card">
+                <div class="toggle-list">
+                    <ToggleRow Title="@L.T("main.override_location")" Description="@L.T("main.override_location_desc")" @bind-Value="Vm.OverrideLocationOnRead" />
+                </div>
+            </div>
+        }
+
+        @if (Vm.ShowLogsOnMainPage)
+        {
+            <LogPanel Logs="Vm.Logs" OnClear="Vm.Logs.Clear" OnDownload="Scanner.ExportLogsAsync" />
+        }
+    }
+    else
+    {
+        @if (!IsBambuddy)
+        {
+            <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@L.T("barcode.need_bambuddy")" />
+        }
+
+        <div class="card">
+            <div class="stack">
+                <button type="button" class="btn btn-primary btn-block" disabled="@lookingUpBarcode" @onclick="ScanBarcodeAsync">
+                    <Blazicon Svg="Lucide.Camera" /> @L.T("barcode.scan_btn")
+                </button>
+
+                <div class="field-row">
+                    <FormField Label="@L.T("barcode.code_label")" Icon="Lucide.Hash" HasValue="!string.IsNullOrEmpty(barcodeInput)" OnClear="() => barcodeInput = string.Empty">
+                        <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="barcodeInput" />
+                    </FormField>
+                    <button type="button" class="btn btn-accent-outline" disabled="@(lookingUpBarcode || string.IsNullOrWhiteSpace(barcodeInput))" @onclick="LookupBarcodeAsync">
+                        <Blazicon Svg="Lucide.Search" /> @(lookingUpBarcode ? L.T("barcode.looking_up") : L.T("barcode.lookup_btn"))
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        @if (lookingUpBarcode)
+        {
+            <div class="card connecting">
+                <div class="spinner"></div>
+                @L.T("barcode.searching_db")
+            </div>
+        }
+
+        <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@barcodeError" />
+        <Banner Kind="success" Label="@L.T("common.success")" Icon="Lucide.CircleCheck" Message="@barcodeSuccess" />
+        <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@barcodeInfo" />
+
+        @if (lastCreatedSpoolId.HasValue)
+        {
+            <div class="card">
+                <div class="card-actions">
+                    <a class="btn btn-outline btn-sm" href="tag-write"><Blazicon Svg="Lucide.Tag" /> @L.T("barcode.next_write_tag")</a>
+                    <a class="btn btn-outline btn-sm" href="ams/@lastCreatedSpoolId.Value"><Blazicon Svg="Lucide.Server" /> @L.T("barcode.next_assign_ams")</a>
+                </div>
+            </div>
+        }
+
+        <div class="card">
+            <div class="section-title">@L.T("barcode.details")</div>
+
+            <form class="form-grid" @onsubmit="AddBarcodeSpoolAsync" @onsubmit:preventDefault>
+                <FormField Label="@L.T("barcode.brand")" Icon="Lucide.Tag">
+                    <input type="text" @bind="barcodeEntry.Brand" />
+                </FormField>
+
+                <FormField Label="@L.T("barcode.material")" Icon="Lucide.Package">
+                    <input type="text" list="barcode-materials" @bind="barcodeEntry.Material" />
+                    <datalist id="barcode-materials">
+                        <option value="PLA"></option>
+                        <option value="PETG"></option>
+                        <option value="ABS"></option>
+                        <option value="ASA"></option>
+                        <option value="TPU"></option>
+                        <option value="PC"></option>
+                        <option value="PA"></option>
+                        <option value="PA-CF"></option>
+                        <option value="PETG-CF"></option>
+                        <option value="PLA-CF"></option>
+                    </datalist>
+                </FormField>
+
+                <FormField Label="@L.T("barcode.subtype")" Icon="Lucide.Tag">
+                    <input type="text" placeholder="Basic, Matte, Silk..." @bind="barcodeEntry.Subtype" />
+                </FormField>
+
+                <FormField Label="@L.T("barcode.color_name")" Icon="Lucide.Tag">
+                    <input type="text" @bind="barcodeEntry.ColorName" />
+                </FormField>
+
+                <ColorPickerField Label="@L.T("barcode.color_hex")"
+                                  Placeholder="FF0000FF"
+                                  AppendAlpha="true"
+                                  @bind-Value="barcodeEntry.Rgba"
+                                  ColorNameSelected="n => { if (string.IsNullOrWhiteSpace(barcodeEntry.ColorName)) barcodeEntry.ColorName = n; }" />
+
+                <div class="span-2">
+                    <CustomSelect Label="@L.T("barcode.effect")"
+                                  Icon="Lucide.Tag"
+                                  Value="@(barcodeEntry.EffectType ?? string.Empty)"
+                                  ValueChanged="v => barcodeEntry.EffectType = string.IsNullOrEmpty(v) ? null : v"
+                                  Options="EffectOptions" />
+                </div>
+
+                <FormField Label="@L.T("barcode.label_weight")" Icon="Lucide.Weight">
+                    <input type="number" inputmode="numeric" min="50" step="50" @bind="barcodeEntry.LabelWeight" />
+                </FormField>
+
+                <FormField Label="@L.T("barcode.core_weight")" Icon="Lucide.Cylinder">
+                    <input type="number" inputmode="numeric" min="0" @bind="barcodeEntry.CoreWeight" />
+                </FormField>
+
+                <FormField Label="@L.T("barcode.temp_min")" Icon="Lucide.Hash">
+                    <input type="number" inputmode="numeric" min="150" max="400" @bind="barcodeEntry.NozzleTempMin" />
+                </FormField>
+
+                <FormField Label="@L.T("barcode.temp_max")" Icon="Lucide.Hash">
+                    <input type="number" inputmode="numeric" min="150" max="400" @bind="barcodeEntry.NozzleTempMax" />
+                </FormField>
+
+                <FormField Label="@L.T("edit.price")" Icon="Lucide.Tag">
+                    <input type="number" inputmode="decimal" step="any" min="0" @bind="barcodePrice" />
+                </FormField>
+
+                <FormField Label="@L.T("barcode.quantity")" Icon="Lucide.Hash">
+                    <input type="number" inputmode="numeric" min="1" max="50" @bind="barcodeQuantity" />
+                </FormField>
+
+                <FormField Label="@L.T("edit.location")" Icon="Lucide.MapPin">
+                    <input type="text" @bind="barcodeLocation" />
+                </FormField>
+
+                <FormField Label="@L.T("barcode.note")" Icon="Lucide.ScrollText">
+                    <input type="text" @bind="barcodeNote" />
+                </FormField>
+
+                <div class="form-actions span-2">
+                    <button type="submit" class="btn btn-primary btn-block" disabled="@(addingBarcode || !IsBambuddy)">
+                        <Blazicon Svg="Lucide.Save" /> @(addingBarcode ? L.T("barcode.adding") : L.T("barcode.add_btn"))
+                    </button>
+                </div>
+            </form>
+        </div>
+    }
+
+</div>

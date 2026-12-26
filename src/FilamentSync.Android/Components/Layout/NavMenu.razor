@@ -1,0 +1,80 @@
+@using BambuMan.UI.Settings
+@implements IDisposable
+@inject NavigationManager Navigation
+
+<aside class="sidebar">
+    <div class="sidebar-inner">
+        <a class="brand" href="">
+            <img src="img/logo.svg" alt="" />
+            <span class="brand-name">FilamentSync</span>
+        </a>
+
+        <nav class="nav">
+            <NavLink class="nav-item" href="" Match="NavLinkMatch.All">
+                <Blazicon Svg="Lucide.Nfc" /> @L.T("nav.scanner")
+            </NavLink>
+
+            @if (IsBambuddy)
+            {
+                <NavLink class="nav-item" href="inventory">
+                    <Blazicon Svg="Lucide.Boxes" /> @L.T("nav.inventory")
+                </NavLink>
+            }
+
+            <NavLink class="nav-item" href="tag-write">
+                <Blazicon Svg="Lucide.Tag" /> @L.T("nav.tag_write")
+            </NavLink>
+
+            @if (IsBambuddy)
+            {
+                <NavLink class="nav-item" href="ams">
+                    <Blazicon Svg="Lucide.Server" /> @L.T("nav.ams")
+                </NavLink>
+            }
+
+            @if (ShowLocalSpools)
+            {
+                <NavLink class="nav-item" href="spools">
+                    <Blazicon Svg="Lucide.Boxes" /> @L.T("nav.spools")
+                </NavLink>
+            }
+
+            <NavLink class="nav-item" href="settings">
+                <Blazicon Svg="Lucide.Settings" /> @L.T("nav.settings")
+            </NavLink>
+
+            <NavLink class="nav-item" href="logs">
+                <Blazicon Svg="Lucide.ScrollText" /> @L.T("nav.logs")
+            </NavLink>
+        </nav>
+
+        <div class="sidebar-footer">
+            @(string.IsNullOrEmpty(BuildVersionModel.CurrentBuildVersion) ? "FilamentSync" : $"FilamentSync v{BuildVersionModel.CurrentBuildVersion}")
+        </div>
+    </div>
+</aside>
+
+@code {
+    protected override void OnInitialized()
+    {
+        SettingsPage.SettingsChanged += OnSettingsChanged;
+        L.LanguageChanged += OnSettingsChanged;
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnSettingsChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        SettingsPage.SettingsChanged -= OnSettingsChanged;
+        L.LanguageChanged -= OnSettingsChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+
+    private static bool IsBambuddy => SettingsPage.GetInventoryBackend() == InventoryBackend.Bambuddy;
+
+    private static bool ShowLocalSpools =>
+        SettingsPage.GetInventoryBackend() == InventoryBackend.NoBackend && Preferences.Default.Get(SettingsPage.KeyStoreSpoolsLocally, false);
+}

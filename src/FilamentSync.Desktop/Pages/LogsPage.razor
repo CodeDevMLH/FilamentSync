@@ -1,0 +1,67 @@
+@page "/logs"
+@implements IDisposable
+@inject DesktopScannerService Scanner
+@inject DesktopToastService Toasts
+
+<PageHeader Title="@L.T("logs.title")" Icon="Lucide.ScrollText">
+    <Subtitle>@L.T(Scanner.Logs.Count == 1 ? "logs.count_one" : "logs.count_many", Scanner.Logs.Count)</Subtitle>
+</PageHeader>
+
+<div class="card log-card-full">
+    <div class="card-header">
+        <div class="card-title"><Blazicon Svg="Lucide.ScrollText" /> @L.T("logs.title")</div>
+        <div class="card-actions">
+            <button type="button" class="btn btn-tertiary btn-sm" @onclick="Scanner.ClearLogs">
+                <Blazicon Svg="Lucide.Eraser" /> @L.T("logs.clear")
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" disabled="@(Scanner.Logs.Count == 0)" @onclick="DownloadLogsAsync">
+                <Blazicon Svg="Lucide.Download" /> @L.T("logs.download")
+            </button>
+        </div>
+    </div>
+
+    @if (Scanner.Logs.Count == 0)
+    {
+        <div class="empty">@L.T("logs.empty")</div>
+    }
+    else
+    {
+        <div class="logs mono full">
+            @foreach (var entry in Scanner.Logs)
+            {
+                <p class="log-line @entry.Level.ToString().ToLowerInvariant()">[@entry.Timestamp.ToString("HH:mm:ss")] @entry.Message</p>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Scanner.StateChanged += OnChanged;
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task DownloadLogsAsync()
+    {
+        var items = Scanner.Logs;
+        if (items.Count == 0) return;
+
+        try
+        {
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            var targetDir = Directory.Exists(downloads) ? downloads : Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+            Directory.CreateDirectory(targetDir);
+
+            var fileName = $"FilamentSync-logs-{DateTime.Now:yyyy-MM-dd_HHmmss}.txt";
+            var fullPath = Path.Combine(targetDir, fileName);
+            var lines = items.Select(e => $"[{e.Timestamp:yyyy-MM-dd HH:mm:ss}] [{e.Level}] {e.Message}");
+            await File.WriteAllLinesAsync(fullPath, lines);
+
+            Toasts.Show(L.T("logs.saved_to", fullPath), ToastKind.Success, true);
+        }
+        catch (Exception ex)
+        {
+            Toasts.Show(ex.Message, ToastKind.Error, true);
+        }
+    }
+
+    public void Dispose() => Scanner.StateChanged -= OnChanged;
+}

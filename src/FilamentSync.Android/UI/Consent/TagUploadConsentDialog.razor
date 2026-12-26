@@ -1,0 +1,76 @@
+@inject ILogger<TagUploadConsentDialog> Logger
+@using Microsoft.Extensions.Logging
+
+@if (Visible)
+{
+    <div class="dialog-backdrop" @onclick="OnBackdropClick">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="consent-title" @onclick:stopPropagation>
+
+            <div class="dialog-title" id="consent-title">
+                <Blazicon Svg="Lucide.FlaskConical" /> @L.T("consent.title")
+            </div>
+
+            <p>
+                @L.T("consent.p1")
+                <a href="" @onclick='() => OpenAsync("https://github.com/queengooborg/Bambu-Lab-RFID-Library")' @onclick:preventDefault>Bambu-Lab-RFID-Library</a>.
+            </p>
+
+            <p>
+                @L.T("consent.p2")
+                <a href="" @onclick='() => OpenAsync("https://bambuman.ee")' @onclick:preventDefault>bambuman.ee</a>
+                @L.T("consent.p2_end")
+            </p>
+
+            <div class="banner">
+                <div>@L.T("consent.what") <strong>@L.T("consent.what_bold")</strong>.</div>
+            </div>
+
+            <div class="banner error">
+                <Blazicon Svg="Lucide.TriangleExclamationPoint" />
+                <div>@L.T("consent.public")</div>
+            </div>
+
+            <div class="banner caution">
+                <Blazicon Svg="Lucide.Info" />
+                <ul>
+                    <li>@L.T("consent.li1")</li>
+                    <li>@L.T("consent.li2")</li>
+                </ul>
+            </div>
+
+            <div class="dialog-note">
+                <Blazicon Svg="Lucide.Settings" /> @L.T("consent.optout")
+            </div>
+
+            <div class="dialog-actions">
+                <button type="button" class="btn btn-tertiary" @onclick="() => OnResult.InvokeAsync(false)">@L.T("consent.no")</button>
+                <button type="button" class="btn btn-primary" @onclick="() => OnResult.InvokeAsync(true)">@L.T("consent.yes")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+
+    /// <summary>Whether tapping outside closes the dialog without an answer. Off for the first-run prompt.</summary>
+    [Parameter] public bool Dismissible { get; set; }
+
+    [Parameter] public EventCallback<bool> OnResult { get; set; }
+
+    [Parameter] public EventCallback OnDismissed { get; set; }
+
+    private Task OnBackdropClick() => Dismissible ? OnDismissed.InvokeAsync() : Task.CompletedTask;
+
+    private async Task OpenAsync(string url)
+    {
+        try
+        {
+            await Launcher.OpenAsync(url);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error opening {Url}", url);
+        }
+    }
+}

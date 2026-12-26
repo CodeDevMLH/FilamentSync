@@ -1,0 +1,375 @@
+@page "/settings"
+@inject DesktopSettingsService Settings
+@inject DesktopScannerService Scanner
+@inject IInventoryBackendResolver Backends
+@inject FilamentCatalogService CatalogService
+@inject DesktopToastService Toasts
+
+<PageHeader Title="@L.T("settings.title")" Icon="Lucide.Settings">
+    <Subtitle>@L.T("settings.subtitle")</Subtitle>
+</PageHeader>
+
+<div class="stack">
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.language")</div>
+        <div class="segmented compact" role="radiogroup">
+            @foreach (var lang in Enum.GetValues<AppLanguage>())
+            {
+                <button type="button" class="@(S.AppLanguage == lang ? "selected" : null)" @onclick="() => { S.AppLanguage = lang; Settings.Save(); }">
+                    @lang.ShortCode()
+                </button>
+            }
+        </div>
+        <p class="small subtle">@S.AppLanguage.NativeName() — @L.T("settings.language_desc")</p>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.backend")</div>
+        <div class="segmented" role="radiogroup">
+            @foreach (var backend in Enum.GetValues<InventoryBackend>())
+            {
+                <button type="button" class="@(S.InventoryBackend == backend ? "selected" : null)" @onclick="() => { S.InventoryBackend = backend; Settings.Save(); }">
+                    @backend.DisplayName()
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (S.InventoryBackend != InventoryBackend.NoBackend)
+    {
+        <div class="card">
+            <div class="section-title">@L.T("settings.connection")</div>
+            <div class="stack">
+                @if (S.InventoryBackend == InventoryBackend.Bambuddy)
+                {
+                    <FormField Label="@L.T("settings.server_url")" Icon="Lucide.Link">
+                        <input type="url" placeholder="http://192.168.1.10:8000" @bind="S.BambuddyUrl" @bind:after="Settings.Save" />
+                    </FormField>
+                    <FormField Label="@L.T("settings.bambuddy_api_key")" Icon="Lucide.Key">
+                        <input type="text" @bind="S.BambuddyApiKey" @bind:after="Settings.Save" />
+                    </FormField>
+                }
+                else
+                {
+                    <FormField Label="@L.T("settings.server_url")" Icon="Lucide.Link">
+                        <input type="url" placeholder="http://192.168.1.10:7912" @bind="S.SpoolmanUrl" @bind:after="Settings.Save" />
+                    </FormField>
+                }
+
+                <div>
+                    <button type="button" class="btn btn-outline" disabled="@testing" @onclick="TestConnectionAsync">
+                        <Blazicon Svg="Lucide.Plug" /> @(testing ? L.T("settings.testing") : L.T("settings.test_url", S.InventoryBackend.DisplayName()))
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (S.InventoryBackend == InventoryBackend.Bambuddy)
+    {
+        <div class="card">
+            <div class="section-title">@L.T("settings.tag_id_format")</div>
+            <div class="segmented">
+                <button type="button" class="@(S.BambuddyTagIdMode == BambuddyTagIdMode.TrayUuid ? "selected" : null)" @onclick="() => { S.BambuddyTagIdMode = BambuddyTagIdMode.TrayUuid; Settings.Save(); }">
+                    @L.T("settings.tag_id_tray_uuid")
+                </button>
+                <button type="button" class="@(S.BambuddyTagIdMode == BambuddyTagIdMode.TagUid ? "selected" : null)" @onclick="() => { S.BambuddyTagIdMode = BambuddyTagIdMode.TagUid; Settings.Save(); }">
+                    @L.T("settings.tag_id_tag_uid")
+                </button>
+            </div>
+            <p class="small subtle">@(S.BambuddyTagIdMode == BambuddyTagIdMode.TrayUuid ? L.T("settings.tag_id_tray_desc") : L.T("settings.tag_id_uid_desc"))</p>
+
+            <div class="toggle-list">
+                <ToggleRow Title="@L.T("settings.bambuddy_color_catalog")" Description="@L.T("settings.bambuddy_color_catalog_desc")" Value="S.UseBambuddyColorCatalog" ValueChanged="v => { S.UseBambuddyColorCatalog = v; Settings.Save(); }" />
+            </div>
+        </div>
+    }
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.filament_db")</div>
+        <CustomSelect Label="@L.T("settings.filament_db")" Icon="Lucide.Boxes" Value="@S.FilamentCatalogSource.ToString()" ValueChanged="OnCatalogChanged" Options="CatalogOptions" />
+        <p class="small subtle">@L.T("settings.filament_db_desc")</p>
+
+        @if (cacheStatus != null)
+        {
+            <div class="small subtle" style="margin-top: 8px;">
+                <strong>@L.T("settings.db_cache"):</strong>
+                @L.T("settings.db_status", cacheStatus.OfdBarcodeCount, cacheStatus.CommunityBarcodeCount, cacheStatus.LearnedBarcodeCount)
+            </div>
+        }
+
+        <div class="card-actions" style="margin-top: 10px;">
+            <button type="button" class="btn btn-outline btn-sm" disabled="@refreshingDb" @onclick="RefreshDbAsync">
+                <Blazicon Svg="Lucide.RefreshCw" /> @(refreshingDb ? L.T("settings.db_refreshing") : L.T("settings.db_refresh"))
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" disabled="@refreshingDb" @onclick="ClearDbCache">
+                <Blazicon Svg="Lucide.Trash" /> @L.T("settings.db_clear_cache")
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.appearance")</div>
+        <div class="stack">
+            <div>
+                <div class="field-label" style="margin-bottom: 6px;">@L.T("settings.theme")</div>
+                <div class="segmented compact">
+                    @foreach (var mode in Enum.GetValues<AppThemeMode>())
+                    {
+                        <button type="button" class="@(S.AppThemeMode == mode ? "selected" : null)" @onclick="() => { S.AppThemeMode = mode; Settings.Save(); }">@ThemeLabel(mode)</button>
+                    }
+                </div>
+            </div>
+
+            <div>
+                <div class="field-label" style="margin-bottom: 6px;">@L.T("settings.accent")</div>
+                <div class="accent-picker">
+                    @foreach (var accent in Enum.GetValues<AppAccentColor>())
+                    {
+                        <button type="button" class="accent-chip @(S.AppAccentColor == accent ? "selected" : null)" @onclick="() => { S.AppAccentColor = accent; Settings.Save(); }">
+                            <span class="accent-dot" style="background: @accent.SwatchHex()"></span>
+                            @AccentLabel(accent)
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div>
+                <div class="field-label" style="margin-bottom: 6px;">@L.T("settings.text_size")</div>
+                <div class="segmented compact">
+                    @foreach (var scale in Enum.GetValues<TextScale>())
+                    {
+                        <button type="button" class="@(S.TextScale == scale ? "selected" : null)" @onclick="() => { S.TextScale = scale; Settings.Save(); }">@scale.DisplayName()</button>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.nfc_reader")</div>
+        <div class="stack">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="pill @(Scanner.ReaderConnected ? "success" : "caution")">
+                    <Blazicon Svg="Lucide.Nfc" /> @(Scanner.ReaderConnected ? Scanner.ReaderStatus : (string.IsNullOrEmpty(Scanner.ReaderStatus) ? L.T("status.nfc_disabled") : Scanner.ReaderStatus))
+                </span>
+            </div>
+
+            <CustomSelect Label="@L.T("settings.nfc_reader")"
+                          Icon="Lucide.Nfc"
+                          Value="@(S.PreferredNfcReader ?? string.Empty)"
+                          ValueChanged="v => { S.PreferredNfcReader = v; Settings.Save(); }"
+                          Options="NfcReaderOptions" />
+
+            <div>
+                <button type="button" class="btn btn-outline btn-sm" @onclick="ReconnectReaders">
+                    <Blazicon Svg="Lucide.RefreshCw" /> @L.T("settings.nfc_reconnect")
+                </button>
+            </div>
+
+            <p class="small subtle">@L.T("settings.nfc_reader_hint")</p>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.scanning")</div>
+        <div class="toggle-list">
+            <ToggleRow Title="@L.T("settings.include_empty_weight")" Description="@L.T("settings.include_empty_weight_desc")" Value="S.IncludeEmptyWeightInScan" ValueChanged="v => { S.IncludeEmptyWeightInScan = v; Settings.Save(); }" />
+            <ToggleRow Title="@L.T("main.override_location")" Description="@L.T("main.override_location_desc")" Value="S.OverrideLocationOnRead" ValueChanged="v => { S.OverrideLocationOnRead = v; Settings.Save(); }" />
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.defaults")</div>
+        <div class="form-grid collapse">
+            <FormField Label="@L.T("edit.price")" Icon="Lucide.Tag">
+                <input type="number" step="any" min="0" @bind="S.DefaultPrice" @bind:after="Settings.Save" />
+            </FormField>
+            <FormField Label="@L.T("settings.default_empty_weight")" Icon="Lucide.Cylinder">
+                <input type="number" step="1" min="0" @bind="S.DefaultEmptyWeight" @bind:after="Settings.Save" />
+            </FormField>
+            <div class="span-2">
+                <div class="field-row">
+                    <FormField Label="@L.T("edit.location")" Icon="Lucide.MapPin" HasValue="!string.IsNullOrEmpty(S.DefaultLocation)" OnClear="() => { S.DefaultLocation = string.Empty; Settings.Save(); }">
+                        <input type="text" autocomplete="off" @bind="S.DefaultLocation" @bind:after="Settings.Save" />
+                    </FormField>
+                    @if (S.InventoryBackend == InventoryBackend.Bambuddy)
+                    {
+                        <button type="button" class="btn btn-accent-outline" aria-label="Refresh locations" @onclick="RefreshLocationsAsync"><Blazicon Svg="Lucide.RefreshCw" /></button>
+                    }
+                </div>
+                @if (existingLocations.Length > 0)
+                {
+                    <div class="accent-picker" style="margin-top: 8px;">
+                        @foreach (var location in existingLocations)
+                        {
+                            var loc = location;
+                            var isSelected = string.Equals(S.DefaultLocation?.Trim(), loc, StringComparison.OrdinalIgnoreCase);
+                            <button type="button"
+                                    class="accent-chip @(isSelected ? "selected" : null)"
+                                    style="padding: 5px 10px; font-size: calc(12px * var(--text-scale));"
+                                    @onclick="() => { S.DefaultLocation = loc; Settings.Save(); }">
+                                <Blazicon Svg="Lucide.MapPin" /> @loc
+                            </button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+        <p class="small subtle" style="margin-top: 6px;">@L.T("settings.quick_location_hint")</p>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.about")</div>
+        <div class="about-head">
+            <img src="img/logo.svg" alt="FilamentSync" />
+            <div>
+                <div style="font-weight: 700; font-size: calc(16px * var(--text-scale));">FilamentSync</div>
+                <div class="small subtle">@L.T("settings.about_desc")</div>
+            </div>
+        </div>
+        <div class="about-meta">
+            <div>
+                <div class="small subtle">@L.T("settings.version")</div>
+                <div style="font-weight: 600;">v@(AppVersion)</div>
+            </div>
+            <div>
+                <div class="small subtle">@L.T("settings.developer")</div>
+                <div style="font-weight: 600;">CodeDevMLH</div>
+            </div>
+            <div style="grid-column: 1 / -1;">
+                <div class="small subtle">@L.T("settings.about_based_on")</div>
+                <div style="font-weight: 600;">@L.T("settings.about_mix")</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+@code {
+    private bool testing;
+    private bool refreshingDb;
+    private string[] existingLocations = [];
+    private string[] availableReaders = [];
+    private FilamentCatalogService.CatalogCacheStatus? cacheStatus;
+
+    private IReadOnlyList<CustomSelect.SelectOption> NfcReaderOptions
+    {
+        get
+        {
+            var list = new List<CustomSelect.SelectOption>
+            {
+                new("", L.T("settings.nfc_reader_auto"))
+            };
+            foreach (var r in availableReaders)
+                list.Add(new CustomSelect.SelectOption(r, r));
+            if (!string.IsNullOrWhiteSpace(S.PreferredNfcReader) && !availableReaders.Contains(S.PreferredNfcReader, StringComparer.OrdinalIgnoreCase))
+                list.Add(new CustomSelect.SelectOption(S.PreferredNfcReader, S.PreferredNfcReader));
+            return list;
+        }
+    }
+
+    private static readonly string AppVersion =
+        typeof(SettingsPage).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.2.0";
+
+    private DesktopSettings S => Settings.Current;
+
+    private IReadOnlyList<CustomSelect.SelectOption> CatalogOptions =>
+        Enum.GetValues<FilamentCatalogSource>().Select(s => new CustomSelect.SelectOption(s.ToString(), s.DisplayName())).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        cacheStatus = CatalogService.GetCacheStatus();
+        availableReaders = Scanner.GetAvailableNfcReaders();
+        if (S.InventoryBackend == InventoryBackend.Bambuddy && !string.IsNullOrWhiteSpace(S.BambuddyUrl))
+            await LoadLocationsQuietAsync();
+    }
+
+    private void ReconnectReaders()
+    {
+        availableReaders = Scanner.GetAvailableNfcReaders();
+        var ok = Scanner.ReconnectNfcReader();
+        Toasts.Show(ok ? Scanner.ReaderStatus : L.T("status.nfc_disabled"), ok ? ToastKind.Success : ToastKind.Error);
+    }
+
+    private async Task LoadLocationsQuietAsync()
+    {
+        if (Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        try
+        {
+            bambuddy.ApiUrl = S.BambuddyUrl;
+            bambuddy.ApiKey = S.BambuddyApiKey;
+            await bambuddy.RefreshLocationsAsync();
+            existingLocations = bambuddy.ExistingLocations;
+        }
+        catch { /* ignore on initial load */ }
+    }
+
+    private async Task RefreshLocationsAsync()
+    {
+        if (string.IsNullOrWhiteSpace(S.BambuddyUrl)) { Toasts.Show(L.T("msg.set_url_first")); return; }
+        if (Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        try
+        {
+            bambuddy.ApiUrl = S.BambuddyUrl;
+            bambuddy.ApiKey = S.BambuddyApiKey;
+            await bambuddy.RefreshLocationsAsync();
+            existingLocations = bambuddy.ExistingLocations;
+            Toasts.Show(L.T("msg.locations_refreshed"), ToastKind.Success);
+        }
+        catch { Toasts.Show(L.T("msg.locations_failed"), ToastKind.Error); }
+    }
+
+    private void OnCatalogChanged(string v)
+    {
+        if (Enum.TryParse<FilamentCatalogSource>(v, out var src)) { S.FilamentCatalogSource = src; Settings.Save(); }
+    }
+
+    private async Task TestConnectionAsync()
+    {
+        testing = true;
+        try
+        {
+            if (S.InventoryBackend == InventoryBackend.Bambuddy)
+            {
+                if (string.IsNullOrWhiteSpace(S.BambuddyUrl)) { Toasts.Show(L.T("msg.url_empty"), ToastKind.Error); return; }
+                var (ok, err) = await BambuddyManager.TestConnectionAsync(S.BambuddyUrl, S.BambuddyApiKey);
+                Toasts.Show(ok ? L.T("msg.conn_ok") : L.T("msg.conn_failed", err), ok ? ToastKind.Success : ToastKind.Error, true);
+            }
+            else
+            {
+                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+                var url = S.SpoolmanUrl.TrimEnd('/') + "/api/v1/health";
+                var resp = await client.GetAsync(url);
+                Toasts.Show(resp.IsSuccessStatusCode ? L.T("msg.conn_ok") : L.T("msg.conn_failed", resp.StatusCode), resp.IsSuccessStatusCode ? ToastKind.Success : ToastKind.Error, true);
+            }
+        }
+        catch (Exception ex) { Toasts.Show(L.T("msg.conn_failed", ex.Message), ToastKind.Error, true); }
+        finally { testing = false; }
+    }
+
+    private async Task RefreshDbAsync()
+    {
+        refreshingDb = true;
+        try
+        {
+            var (ok, status, err) = await CatalogService.RefreshOnlineDatabasesAsync();
+            cacheStatus = status;
+            if (Backends.Resolve(InventoryBackend.Bambuddy) is BambuddyManager b) b.InvalidateCatalog();
+            Toasts.Show(ok ? L.T("settings.db_refreshed") : L.T("msg.conn_failed", err), ok ? ToastKind.Success : ToastKind.Error, true);
+        }
+        finally { refreshingDb = false; }
+    }
+
+    private void ClearDbCache()
+    {
+        CatalogService.ClearCaches(includeLearnedBarcodes: false);
+        cacheStatus = CatalogService.GetCacheStatus();
+        if (Backends.Resolve(InventoryBackend.Bambuddy) is BambuddyManager b) b.InvalidateCatalog();
+        Toasts.Show(L.T("settings.db_cache_cleared"), ToastKind.Success);
+    }
+
+    private static string ThemeLabel(AppThemeMode m) => m switch { AppThemeMode.Light => L.T("settings.theme_light"), AppThemeMode.Dark => L.T("settings.theme_dark"), _ => L.T("settings.theme_auto") };
+    private static string AccentLabel(AppAccentColor a) => a switch { AppAccentColor.Cyan => L.T("settings.accent_cyan"), AppAccentColor.Blue => L.T("settings.accent_blue"), AppAccentColor.Orange => L.T("settings.accent_orange"), AppAccentColor.Slate => L.T("settings.accent_slate"), _ => L.T("settings.accent_green") };
+}

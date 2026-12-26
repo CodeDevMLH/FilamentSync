@@ -1,0 +1,263 @@
+@implements IDisposable
+@inject IInventoryBackendResolver Backends
+@inject DesktopSettingsService Settings
+@inject IJSRuntime Js
+
+<div class="field-row span-2">
+    <FormField Label="@Label" Icon="Lucide.Hash">
+        <input type="text" placeholder="@Placeholder" value="@Value" @oninput="OnHexInputAsync" />
+    </FormField>
+    <button type="button"
+            class="color-trigger-btn"
+            style="background: @DisplayHex"
+            title="@L.T("color.pick_title")"
+            aria-label="@L.T("color.pick_title")"
+            @onclick="OpenModal">
+    </button>
+</div>
+
+@if (modalOpen)
+{
+    <div class="color-modal-backdrop" @onclick="CloseModal">
+        <div class="color-modal" @onclick:stopPropagation="true">
+            <div class="color-modal-header">
+                <div>
+                    <div class="color-modal-title">@(customMode ? L.T("color.custom") : L.T("color.pick_title"))</div>
+                    @if (!customMode)
+                    {
+                        <div class="small subtle">@SourceLabel</div>
+                    }
+                </div>
+                <button type="button" class="btn-icon" aria-label="@L.T("common.close")" @onclick="CloseModal">
+                    <Blazicon Svg="Lucide.CircleX" />
+                </button>
+            </div>
+
+            @if (!customMode)
+            {
+                <div class="color-grid">
+                    <button type="button"
+                            class="color-swatch-tile color-swatch-custom @(IsCustomActive ? "active" : null)"
+                            title="@L.T("color.custom")"
+                            aria-label="@L.T("color.custom")"
+                            @onclick="EnterCustomMode">
+                        <Blazicon Svg="Lucide.Pencil" />
+                    </button>
+
+                    @foreach (var swatch in Swatches)
+                    {
+                        var isActive = string.Equals(CurrentHex6, swatch.Hex6, StringComparison.OrdinalIgnoreCase);
+                        <button type="button"
+                                class="color-swatch-tile @(isActive ? "active" : null)"
+                                style="background: #@swatch.Hex6"
+                                title="@swatch.Name (#@swatch.Hex6)"
+                                aria-label="@swatch.Name"
+                                aria-pressed="@isActive"
+                                @onclick="() => PickSwatchAsync(swatch)">
+                        </button>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="color-hsv-wrap">
+                    <div class="color-sv-pad" @ref="svPadRef" style="background-color: hsl(@hue.ToString("0", CultureInfo.InvariantCulture), 100%, 50%);">
+                        <div class="color-sv-white"></div>
+                        <div class="color-sv-black"></div>
+                        <div class="color-sv-thumb" style="left: @((sat * 100).ToString("0.##", CultureInfo.InvariantCulture))%; top: @(((1 - val) * 100).ToString("0.##", CultureInfo.InvariantCulture))%; background: #@CustomHex6;"></div>
+                    </div>
+
+                    <input type="range"
+                           class="color-hue-slider"
+                           min="0"
+                           max="360"
+                           step="1"
+                           value="@hue.ToString("0", CultureInfo.InvariantCulture)"
+                           @oninput="OnHueInput" />
+
+                    <div class="color-custom-preview-row">
+                        <div class="color-custom-swatch" style="background: #@CustomHex6;"></div>
+                        <FormField Icon="Lucide.Hash">
+                            <input type="text" value="@customHexInput" @oninput="OnCustomHexTyped" />
+                        </FormField>
+                    </div>
+
+                    <div class="color-custom-actions">
+                        <button type="button" class="btn btn-outline" @onclick="() => customMode = false">@L.T("color.palette")</button>
+                        <button type="button" class="btn btn-primary" @onclick="ApplyCustomColorAsync">@L.T("common.apply")</button>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    private record ColorSwatch(string Hex6, string Name);
+
+    private static readonly IReadOnlyList<ColorSwatch> DefaultPalette =
+    [
+        new("FFFFFF", "Jade White"), new("E8E6E1", "Ivory White"), new("9EA3A8", "Ash Grey"), new("54585A", "Dark Grey"), new("141619", "Black"), new("000000", "Charcoal"),
+        new("00AE42", "Bambu Green"), new("61C680", "Mistletoe Green"), new("1E6B52", "Forest Green"), new("A3D858", "Lime Green"), new("0086D6", "Cyan"), new("0A2989", "Cobalt Blue"),
+        new("3B82F6", "Blue"), new("73B3E3", "Ice Blue"), new("6D28D9", "Purple"), new("C084FC", "Lilac Purple"), new("EC4899", "Magenta"), new("F4A6B8", "Sakura Pink"),
+        new("DC2626", "Red"), new("991B1B", "Crimson Red"), new("FF6A13", "Orange"), new("F59E0B", "Gold"), new("FDE047", "Yellow"), new("8B5A2B", "Brown")
+    ];
+
+    private bool modalOpen;
+    private bool customMode;
+    private bool needBindPad;
+    private ElementReference svPadRef;
+    private DotNetObjectReference<ColorPickerField>? dotNetRef;
+
+    private double hue = 142;
+    private double sat = 1;
+    private double val = 0.68;
+    private string customHexInput = "00AE42";
+
+    private IReadOnlyList<ColorSwatch> swatches = DefaultPalette;
+    private bool usingBambuddyCatalog;
+
+    [Parameter] public string Label { get; set; } = string.Empty;
+    [Parameter] public string Placeholder { get; set; } = "00AE42";
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public EventCallback<string> ColorNameSelected { get; set; }
+    [Parameter] public bool AppendAlpha { get; set; }
+
+    private IReadOnlyList<ColorSwatch> Swatches => swatches;
+    private string SourceLabel => usingBambuddyCatalog ? L.T("color.catalog_source") : L.T("color.preset_source");
+    private string CustomHex6 => HsvToHex6(hue, sat, val);
+
+    private string CurrentHex6
+    {
+        get
+        {
+            var raw = (Value ?? string.Empty).Trim().TrimStart('#').ToUpperInvariant();
+            return raw.Length >= 6 && raw[..6].All(Uri.IsHexDigit) ? raw[..6] : "FFFFFF";
+        }
+    }
+
+    private string DisplayHex => $"#{CurrentHex6}";
+    private bool IsCustomActive => !Swatches.Any(s => string.Equals(s.Hex6, CurrentHex6, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (modalOpen && customMode && needBindPad)
+        {
+            needBindPad = false;
+            dotNetRef ??= DotNetObjectReference.Create(this);
+            try { await Js.InvokeVoidAsync("bambuman.initColorPad", svPadRef, dotNetRef); } catch { /* ignore */ }
+        }
+    }
+
+    private void OpenModal() { LoadSwatches(); customMode = false; modalOpen = true; }
+    private void CloseModal() { modalOpen = false; customMode = false; }
+
+    private void EnterCustomMode()
+    {
+        HexToHsv(CurrentHex6, out hue, out sat, out val);
+        customHexInput = CurrentHex6;
+        customMode = true;
+        needBindPad = true;
+    }
+
+    [JSInvokable]
+    public void OnPadPointer(double s, double v)
+    {
+        sat = Math.Clamp(s, 0, 1);
+        val = Math.Clamp(v, 0, 1);
+        customHexInput = CustomHex6;
+        StateHasChanged();
+    }
+
+    private void OnHueInput(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var h))
+        {
+            hue = Math.Clamp(h, 0, 360);
+            customHexInput = CustomHex6;
+        }
+    }
+
+    private void OnCustomHexTyped(ChangeEventArgs e)
+    {
+        var raw = (e.Value?.ToString() ?? string.Empty).Trim().TrimStart('#').ToUpperInvariant();
+        customHexInput = raw;
+        if (raw.Length == 6 && raw.All(Uri.IsHexDigit))
+            HexToHsv(raw, out hue, out sat, out val);
+    }
+
+    private async Task ApplyCustomColorAsync()
+    {
+        var hex6 = CustomHex6;
+        var formatted = AppendAlpha ? $"{hex6}FF" : hex6;
+        Value = formatted;
+        await ValueChanged.InvokeAsync(formatted);
+        CloseModal();
+    }
+
+    private void LoadSwatches()
+    {
+        usingBambuddyCatalog = false;
+        if (Settings.Current.UseBambuddyColorCatalog &&
+            Backends.Resolve(InventoryBackend.Bambuddy) is BambuddyManager bambuddy &&
+            bambuddy.BambuddyColorCatalog.Count > 0)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var list = new List<ColorSwatch>();
+            foreach (var entry in bambuddy.BambuddyColorCatalog)
+            {
+                var hex = (entry.HexColor ?? string.Empty).Trim().TrimStart('#').ToUpperInvariant();
+                if (hex.Length >= 6 && hex[..6].All(Uri.IsHexDigit) && seen.Add(hex[..6]))
+                    list.Add(new ColorSwatch(hex[..6], entry.ColorName));
+            }
+            if (list.Count > 0) { swatches = list; usingBambuddyCatalog = true; return; }
+        }
+        swatches = DefaultPalette;
+    }
+
+    private async Task PickSwatchAsync(ColorSwatch swatch)
+    {
+        var formatted = AppendAlpha ? $"{swatch.Hex6}FF" : swatch.Hex6;
+        Value = formatted;
+        await ValueChanged.InvokeAsync(formatted);
+        if (ColorNameSelected.HasDelegate) await ColorNameSelected.InvokeAsync(swatch.Name);
+        CloseModal();
+    }
+
+    private Task OnHexInputAsync(ChangeEventArgs e)
+    {
+        Value = e.Value?.ToString();
+        return ValueChanged.InvokeAsync(Value);
+    }
+
+    private static string HsvToHex6(double h, double s, double v)
+    {
+        h = ((h % 360) + 360) % 360;
+        var c = v * s;
+        var x = c * (1 - Math.Abs((h / 60.0) % 2 - 1));
+        var m = v - c;
+        (double r1, double g1, double b1) = h switch
+        {
+            < 60 => (c, x, 0.0), < 120 => (x, c, 0.0), < 180 => (0.0, c, x),
+            < 240 => (0.0, x, c), < 300 => (x, 0.0, c), _ => (c, 0.0, x)
+        };
+        return $"{(int)Math.Round((r1 + m) * 255):X2}{(int)Math.Round((g1 + m) * 255):X2}{(int)Math.Round((b1 + m) * 255):X2}";
+    }
+
+    private static void HexToHsv(string hex6, out double h, out double s, out double v)
+    {
+        var r = Convert.ToInt32(hex6[..2], 16) / 255.0;
+        var g = Convert.ToInt32(hex6[2..4], 16) / 255.0;
+        var b = Convert.ToInt32(hex6[4..6], 16) / 255.0;
+        var max = Math.Max(r, Math.Max(g, b));
+        var min = Math.Min(r, Math.Min(g, b));
+        var delta = max - min;
+        h = delta == 0 ? 0 : max == r ? 60 * (((g - b) / delta) % 6) : max == g ? 60 * (((b - r) / delta) + 2) : 60 * (((r - g) / delta) + 4);
+        if (h < 0) h += 360;
+        s = max == 0 ? 0 : delta / max;
+        v = max;
+    }
+
+    public void Dispose() => dotNetRef?.Dispose();
+}

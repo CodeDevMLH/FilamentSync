@@ -1,0 +1,157 @@
+@page "/tag-write"
+@inherits ObservingComponentBase
+
+<PageHeader Title="@L.T("tag.title")" Icon="Lucide.Tag">
+    <Subtitle>@L.T("tag.subtitle")</Subtitle>
+</PageHeader>
+
+<div class="stack">
+
+    <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@L.T("custom_tag.ams_notice")" />
+    <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@errorMessage" />
+    <Banner Kind="success" Label="@L.T("common.success")" Icon="Lucide.CircleCheck" Message="@successMessage" />
+    <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@infoMessage" />
+
+    @if (waitingForTag)
+    {
+        <div class="card">
+            <div class="connecting">
+                <div class="spinner"></div>
+                <div>@L.T("tag.waiting_write")</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-block" style="margin-top: 10px;" @onclick="CancelWaiting">
+                <Blazicon Svg="Lucide.CircleX" /> @L.T("custom_tag.stop_waiting")
+            </button>
+        </div>
+    }
+
+    @* Quick prefill via Barcode OR Filament DB search *@
+    <div class="card">
+        <div class="section-title">@L.T("tag.prefill_section")</div>
+
+        <div class="stack">
+            <button type="button" class="btn btn-outline btn-block" disabled="@(lookingUpBarcode || waitingForTag)" @onclick="FillFromBarcodeAsync">
+                <Blazicon Svg="Lucide.Camera" /> @L.T("tag.prefill_barcode")
+            </button>
+
+            <div class="field-row no-label">
+                <FormField Icon="Lucide.Search" HasValue="!string.IsNullOrEmpty(dbQuery)" OnClear="() => { dbQuery = string.Empty; dbResults = []; dbSearched = false; }">
+                    <input type="search" placeholder="@L.T("tag.db_search_placeholder")" @bind="dbQuery" />
+                </FormField>
+                <button type="button" class="btn btn-accent-outline" disabled="@(searchingDb || string.IsNullOrWhiteSpace(dbQuery))" @onclick="SearchCatalogAsync">
+                    <Blazicon Svg="Lucide.Search" /> @L.T("common.search")
+                </button>
+            </div>
+
+            @if (lookingUpBarcode || searchingDb)
+            {
+                <div class="connecting">
+                    <div class="spinner"></div>
+                    @L.T("barcode.searching_db")
+                </div>
+            }
+
+            @if (dbResults.Count > 0)
+            {
+                <div class="search-results">
+                    @foreach (var item in dbResults)
+                    {
+                        <button type="button" class="search-result-item" @onclick="() => ApplyCatalogMatch(item)">
+                            <span class="accent-dot" style="background: @MatchSwatchCss(item); flex-shrink: 0;"></span>
+                            <div style="flex: 1; min-width: 0;">
+                                <div style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@MatchLabel(item)</div>
+                                @if (!string.IsNullOrWhiteSpace(item.Source))
+                                {
+                                    <div class="small subtle">@item.Source</div>
+                                }
+                            </div>
+                        </button>
+                    }
+                </div>
+            }
+            else if (dbSearched)
+            {
+                <p class="small subtle">@L.T("tag.db_no_results")</p>
+            }
+        </div>
+    </div>
+
+    @* Standalone OpenSpool payload editor *@
+    <div class="card">
+        <div class="section-title">@L.T("barcode.details")</div>
+
+        <div class="form-grid">
+            <FormField Label="@L.T("barcode.brand")" Icon="Lucide.Tag">
+                <input type="text" @bind="brand" @bind:event="oninput" />
+            </FormField>
+
+            <FormField Label="@L.T("barcode.material")" Icon="Lucide.Package">
+                <input type="text" list="tag-materials" @bind="material" @bind:event="oninput" />
+                <datalist id="tag-materials">
+                    <option value="PLA"></option>
+                    <option value="PETG"></option>
+                    <option value="ABS"></option>
+                    <option value="ASA"></option>
+                    <option value="TPU"></option>
+                    <option value="PC"></option>
+                    <option value="PA"></option>
+                    <option value="PA-CF"></option>
+                    <option value="PETG-CF"></option>
+                    <option value="PLA-CF"></option>
+                </datalist>
+            </FormField>
+
+            <FormField Label="@L.T("barcode.subtype")" Icon="Lucide.Tag">
+                <input type="text" placeholder="Basic, Matte, Silk..." @bind="subtype" @bind:event="oninput" />
+            </FormField>
+
+            <FormField Label="@L.T("barcode.color_name")" Icon="Lucide.Tag">
+                <input type="text" @bind="colorName" />
+            </FormField>
+
+            <ColorPickerField Label="@L.T("barcode.color_hex")"
+                              Placeholder="00AE42"
+                              AppendAlpha="false"
+                              Value="@colorHex"
+                              ValueChanged="v => colorHex = v ?? string.Empty"
+                              ColorNameSelected="n => { if (string.IsNullOrWhiteSpace(colorName)) colorName = n; }" />
+
+            @if (!compactNtag213)
+            {
+                <FormField Label="@L.T("barcode.temp_min")" Icon="Lucide.Hash">
+                    <input type="number" inputmode="numeric" min="150" max="400" @bind="nozzleMin" />
+                </FormField>
+
+                <FormField Label="@L.T("barcode.temp_max")" Icon="Lucide.Hash">
+                    <input type="number" inputmode="numeric" min="150" max="400" @bind="nozzleMax" />
+                </FormField>
+            }
+
+            <FormField Label="@L.T("barcode.label_weight")" Icon="Lucide.Weight">
+                <input type="number" inputmode="numeric" min="50" step="50" @bind="labelWeight" />
+            </FormField>
+        </div>
+
+        <div class="toggle-list" style="margin-top: 12px;">
+            <ToggleRow Title="@L.T("tag.ntag213_mode")" Description="@L.T("tag.ntag213_desc")" @bind-Value="compactNtag213" />
+
+            @if (IsBambuddy)
+            {
+                <ToggleRow Title="@L.T("tag.create_in_bambuddy")" Description="@L.T("tag.create_in_bambuddy_desc")" @bind-Value="alsoCreateInBambuddy" />
+            }
+        </div>
+
+        <div style="margin-top: 10px;">
+            <span class="pill @SizePillKind" style="white-space: normal; line-height: 1.35;">
+                <Blazicon Svg="Lucide.Nfc" /> @SizeStatusText
+            </span>
+        </div>
+
+        <div style="margin-top: 14px;">
+            <button type="button" class="btn btn-primary btn-block" disabled="@waitingForTag" @onclick="StartWriteTag">
+                <Blazicon Svg="Lucide.Nfc" /> @L.T("tag.write_btn")
+            </button>
+        </div>
+    </div>
+
+</div>

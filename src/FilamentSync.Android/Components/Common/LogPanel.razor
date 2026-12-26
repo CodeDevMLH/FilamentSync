@@ -1,0 +1,36 @@
+@using System.Collections.ObjectModel
+
+<div class="card @(Full ? "log-card-full" : null)">
+    <div class="card-header">
+        <div class="card-title"><Blazicon Svg="Lucide.ScrollText" /> @L.T("logs.title")</div>
+        <div class="card-actions">
+            <button class="btn btn-tertiary btn-sm" @onclick="OnClear"><Blazicon Svg="Lucide.Eraser" /> @L.T("logs.clear")</button>
+            <button class="btn btn-secondary btn-sm" disabled="@(Logs.Count == 0)" @onclick="OnDownload"><Blazicon Svg="Lucide.Download" /> @L.T("logs.download")</button>
+        </div>
+    </div>
+
+    @if (Logs.Count == 0)
+    {
+        <div class="empty">@L.T("logs.empty")</div>
+    }
+    else
+    {
+        <div class="logs mono @(Full ? "full" : null)">
+            @foreach (var log in Logs)
+            {
+                <p class="log-line @log.Level.ToString().ToLowerInvariant()">@log.Content</p>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ObservableCollection<LogModel> Logs { get; set; } = [];
+
+    /// <summary>Fill the viewport down to the bottom bar and scroll inside the card.</summary>
+    [Parameter] public bool Full { get; set; }
+
+    [Parameter] public EventCallback OnClear { get; set; }
+
+    [Parameter] public EventCallback OnDownload { get; set; }
+}

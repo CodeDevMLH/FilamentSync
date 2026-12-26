@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:barcode="clr-namespace:BarcodeScanning;assembly=BarcodeScanning.Native.Maui"
+             x:Class="BambuMan.UI.Scan.ScanPage"
+             BackgroundColor="Black"
+             Title="Scanner">
+
+    <Grid>
+        <!-- Fullscreen camera feed without the red AimMode dot -->
+        <barcode:CameraView OnDetectionFinished="CameraView_OnDetectionFinished"
+                            CaptureQuality="High"
+                            ForceInverted="True"
+                            TapToFocusEnabled="True"
+                            BarcodeSymbologies="All"
+                            AimMode="False"
+                            x:Name="Barcode" />
+
+        <!-- Dimmed surround + crisp green corner-bracket viewfinder (inspired by filament_to_bambuddy) -->
+        <Grid RowDefinitions="*,220,*" ColumnDefinitions="*,300,*" InputTransparent="True">
+            <!-- Top dim -->
+            <BoxView Grid.Row="0" Grid.ColumnSpan="3" Color="#88000000" />
+            <!-- Left dim -->
+            <BoxView Grid.Row="1" Grid.Column="0" Color="#88000000" />
+            <!-- Right dim -->
+            <BoxView Grid.Row="1" Grid.Column="2" Color="#88000000" />
+            <!-- Bottom dim -->
+            <BoxView Grid.Row="2" Grid.ColumnSpan="3" Color="#88000000" />
+
+            <!-- Viewfinder window with 4 accent-colored corner brackets + center laser line -->
+            <Grid x:Name="ViewfinderGrid" Grid.Row="1" Grid.Column="1" InputTransparent="True">
+                <!-- Top-left corner -->
+                <BoxView x:Name="Corner1" HorizontalOptions="Start" VerticalOptions="Start" WidthRequest="34" HeightRequest="4" Color="#00AE42" />
+                <BoxView x:Name="Corner2" HorizontalOptions="Start" VerticalOptions="Start" WidthRequest="4" HeightRequest="34" Color="#00AE42" />
+                <!-- Top-right corner -->
+                <BoxView x:Name="Corner3" HorizontalOptions="End" VerticalOptions="Start" WidthRequest="34" HeightRequest="4" Color="#00AE42" />
+                <BoxView x:Name="Corner4" HorizontalOptions="End" VerticalOptions="Start" WidthRequest="4" HeightRequest="34" Color="#00AE42" />
+                <!-- Bottom-left corner -->
+                <BoxView x:Name="Corner5" HorizontalOptions="Start" VerticalOptions="End" WidthRequest="34" HeightRequest="4" Color="#00AE42" />
+                <BoxView x:Name="Corner6" HorizontalOptions="Start" VerticalOptions="End" WidthRequest="4" HeightRequest="34" Color="#00AE42" />
+                <!-- Bottom-right corner -->
+                <BoxView x:Name="Corner7" HorizontalOptions="End" VerticalOptions="End" WidthRequest="34" HeightRequest="4" Color="#00AE42" />
+                <BoxView x:Name="Corner8" HorizontalOptions="End" VerticalOptions="End" WidthRequest="4" HeightRequest="34" Color="#00AE42" />
+
+                <!-- Center scan guide line -->
+                <BoxView x:Name="ScanLine" VerticalOptions="Center" HeightRequest="2" Margin="14,0" Color="#CC00AE42" />
+            </Grid>
+
+            <!-- Hint text below viewfinder -->
+            <Label x:Name="HintLabel"
+                   Grid.Row="2"
+                   Grid.ColumnSpan="3"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Start"
+                   Margin="24,20,24,0"
+                   TextColor="White"
+                   FontSize="15"
+                   HorizontalTextAlignment="Center" />
+        </Grid>
+
+        <!-- Top action bar: Close (left) & round icon-only SVG Flashlight toggle (right) -->
+        <Grid ColumnDefinitions="Auto,*,Auto" VerticalOptions="Start" Padding="16,44,16,0">
+            <Border Grid.Column="0"
+                    WidthRequest="48"
+                    HeightRequest="48"
+                    StrokeThickness="0"
+                    BackgroundColor="#AA141619">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="24" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="BackButton_Clicked" />
+                </Border.GestureRecognizers>
+                <Path Data="M6 6 L18 18 M18 6 L6 18"
+                      Stroke="White"
+                      StrokeThickness="2.2"
+                      StrokeLineCap="Round"
+                      HorizontalOptions="Center"
+                      VerticalOptions="Center"
+                      WidthRequest="24"
+                      HeightRequest="24" />
+            </Border>
+
+            <Border x:Name="TorchButton"
+                    Grid.Column="2"
+                    WidthRequest="48"
+                    HeightRequest="48"
+                    StrokeThickness="0"
+                    BackgroundColor="#AA141619">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="24" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="TorchButton_Clicked" />
+                </Border.GestureRecognizers>
+                <!-- Crisp SVG flashlight vector icon (Lucide flashlight path, 24x24 viewBox) -->
+                <Path Data="M18 6c0 2-2 2-2 4v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V10c0-2-2-2-2-4V2h12z M6 6h12 M12 12v2"
+                      Stroke="White"
+                      StrokeThickness="1.9"
+                      StrokeLineCap="Round"
+                      StrokeLineJoin="Round"
+                      HorizontalOptions="Center"
+                      VerticalOptions="Center"
+                      WidthRequest="24"
+                      HeightRequest="24" />
+            </Border>
+        </Grid>
+    </Grid>
+
+</ContentPage>

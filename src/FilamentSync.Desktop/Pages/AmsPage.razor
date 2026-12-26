@@ -1,0 +1,256 @@
+@page "/ams"
+@page "/ams/{InitialSpoolId:int}"
+@implements IDisposable
+@inject DesktopScannerService Scanner
+@inject DesktopSettingsService Settings
+@inject IInventoryBackendResolver Backends
+@inject DesktopToastService Toasts
+
+<PageHeader Title="@L.T("ams.title")" Icon="Lucide.Server">
+    <Subtitle>@L.T("ams.subtitle")</Subtitle>
+    <Actions>
+        @if (IsBambuddy)
+        {
+            <button type="button" class="btn btn-outline btn-sm" disabled="@loading" @onclick="LoadDataAsync">
+                <Blazicon Svg="Lucide.RefreshCw" /> @L.T("common.refresh")
+            </button>
+        }
+    </Actions>
+</PageHeader>
+
+<div class="stack">
+    @if (!IsBambuddy)
+    {
+        <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@L.T("inv.need_bambuddy")" />
+    }
+    else
+    {
+        <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@errorMessage" />
+        <Banner Kind="success" Label="@L.T("common.success")" Icon="Lucide.CircleCheck" Message="@successMessage" />
+        <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@infoMessage" />
+
+        <div class="card">
+            <div class="section-title">@L.T("ams.step_slot")</div>
+            <div class="stack">
+                <CustomSelect Label="@L.T("custom_tag.printer")" Icon="Lucide.Server" Value="@selectedPrinterId.ToString()" ValueChanged="OnPrinterChangedAsync" Options="PrinterOptions" />
+                <CustomSelect Label="@L.T("custom_tag.ams_unit")" Icon="Lucide.Boxes" Value="@selectedAmsId.ToString()" ValueChanged="v => { if (int.TryParse(v, out var id)) selectedAmsId = id; }" Options="AmsUnitOptions" />
+
+                @if (selectedAmsId != 255)
+                {
+                    <div>
+                        <div class="field-label" style="margin-bottom: 6px;">@L.T("custom_tag.slot")</div>
+                        <div class="ams-slot-grid" role="radiogroup">
+                            @for (var i = 0; i < 4; i++)
+                            {
+                                var slotIndex = i;
+                                var loaded = GetSlot(selectedAmsId, slotIndex);
+                                <button type="button" role="radio" aria-checked="@(selectedTrayId == slotIndex)" class="ams-slot-btn @(selectedTrayId == slotIndex ? "selected" : null)" @onclick="() => selectedTrayId = slotIndex">
+                                    <div class="ams-slot-top">
+                                        <span>Slot @(slotIndex + 1)</span>
+                                        @if (loaded?.RemainPercent != null) { <span class="subtle">@loaded.RemainPercent%</span> }
+                                    </div>
+                                    <div class="ams-slot-spool">
+                                        @if (loaded != null)
+                                        {
+                                            <span class="ams-slot-dot" style="background: #@(loaded.ColorHex ?? "64748B")"></span>
+                                            <span class="ams-slot-label">@(loaded.SpoolId.HasValue ? $"#{loaded.SpoolId} · {loaded.Label}" : loaded.Label)</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="ams-slot-dot empty"></span>
+                                            <span class="ams-slot-label subtle">@L.T("ams.slot_empty")</span>
+                                        }
+                                    </div>
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    var extLoaded = GetSlot(255, 254);
+                    <div class="ams-slot-btn selected" style="cursor: default;">
+                        <div class="ams-slot-top">
+                            <span>@L.T("custom_tag.external_spool") · @L.T("ams.current_external")</span>
+                            @if (extLoaded?.RemainPercent != null) { <span class="subtle">@extLoaded.RemainPercent%</span> }
+                        </div>
+                        <div class="ams-slot-spool">
+                            @if (extLoaded != null)
+                            {
+                                <span class="ams-slot-dot" style="background: #@(extLoaded.ColorHex ?? "64748B")"></span>
+                                <span class="ams-slot-label">@(extLoaded.SpoolId.HasValue ? $"#{extLoaded.SpoolId} · {extLoaded.Label}" : extLoaded.Label)</span>
+                            }
+                            else
+                            {
+                                <span class="ams-slot-dot empty"></span>
+                                <span class="ams-slot-label subtle">@L.T("ams.slot_empty")</span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="section-title">@L.T("ams.step_spool")</div>
+            <div class="stack">
+                @if (waitingForTagTap)
+                {
+                    <div class="connecting"><div class="spinner"></div> <div>@L.T("ams.waiting_tap")</div></div>
+                    <button type="button" class="btn btn-outline btn-block" @onclick="CancelTap"><Blazicon Svg="Lucide.CircleX" /> @L.T("custom_tag.stop_waiting")</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-accent-outline btn-block" @onclick="StartTap"><Blazicon Svg="Lucide.Nfc" /> @L.T("ams.tap_tag_btn")</button>
+                }
+
+                <FormField Icon="Lucide.Search" HasValue="!string.IsNullOrEmpty(search)" OnClear="() => search = string.Empty">
+                    <input type="search" placeholder="@L.T("inv.search_placeholder")" @bind="search" @bind:event="oninput" />
+                </FormField>
+
+                @if (spools.Count == 0)
+                {
+                    <p class="small subtle">@L.T("custom_tag.no_spools")</p>
+                }
+                else
+                {
+                    <div class="search-results">
+                        @foreach (var spool in FilteredSpools.Take(35))
+                        {
+                            var isSelected = spool.Id == selectedSpoolId;
+                            <button type="button" class="search-result-item" style="@(isSelected ? "background: var(--primary-soft); color: var(--on-primary-soft); font-weight: 600;" : null)" @onclick="() => selectedSpoolId = spool.Id">
+                                <span class="accent-dot" style="background: @SwatchCss(spool); flex-shrink: 0;"></span>
+                                <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">#@spool.Id · @SpoolLabel(spool)</span>
+                                @if (isSelected) { <Blazicon Svg="Lucide.CircleCheck" /> }
+                            </button>
+                        }
+                    </div>
+                }
+
+                <button type="button" class="btn btn-primary btn-block" disabled="@(assigning || SelectedSpool == null || selectedPrinterId <= 0)" @onclick="AssignAsync">
+                    <Blazicon Svg="Lucide.Server" /> @L.T("custom_tag.assign_btn")
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int? InitialSpoolId { get; set; }
+
+    private List<SpoolResponse> spools = [];
+    private List<BambuddyManager.PrinterItem> printers = [];
+    private Dictionary<(int AmsId, int TrayId), BambuddyManager.AmsSlotInfo> slotMap = [];
+    private string search = string.Empty;
+    private int selectedSpoolId;
+    private int selectedPrinterId;
+    private int selectedAmsId;
+    private int selectedTrayId;
+    private bool loading;
+    private bool assigning;
+    private bool waitingForTagTap;
+    private string? errorMessage;
+    private string? successMessage;
+    private string? infoMessage;
+
+    private bool IsBambuddy => Settings.Current.InventoryBackend == InventoryBackend.Bambuddy;
+    private SpoolResponse? SelectedSpool => spools.FirstOrDefault(s => s.Id == selectedSpoolId);
+    private IReadOnlyList<CustomSelect.SelectOption> PrinterOptions => printers.Select(p => new CustomSelect.SelectOption(p.Id.ToString(), p.Name)).ToList();
+    private IReadOnlyList<CustomSelect.SelectOption> AmsUnitOptions =>
+    [
+        new("0", "AMS 1"), new("1", "AMS 2"), new("2", "AMS 3"), new("3", "AMS 4"), new("255", L.T("custom_tag.external_spool"))
+    ];
+    private IEnumerable<SpoolResponse> FilteredSpools => string.IsNullOrWhiteSpace(search)
+        ? spools
+        : spools.Where(s => SpoolLabel(s).Contains(search, StringComparison.OrdinalIgnoreCase) || s.Id.ToString().Contains(search));
+
+    protected override async Task OnInitializedAsync()
+    {
+        Scanner.AmsTagTapped += OnAmsTagTapped;
+        if (IsBambuddy) await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        if (Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        loading = true; errorMessage = null;
+        try
+        {
+            if (!bambuddy.IsInitialized) await bambuddy.Init();
+            var (loadedSpools, spoolErr) = await bambuddy.ListActiveSpoolsDetailedAsync();
+            spools = loadedSpools.OrderByDescending(s => s.Id).ToList();
+            var (loadedPrinters, printerErr) = await bambuddy.ListPrintersDetailedAsync();
+            printers = loadedPrinters;
+            if (!string.IsNullOrWhiteSpace(spoolErr)) errorMessage = spoolErr;
+            else if (!string.IsNullOrWhiteSpace(printerErr)) errorMessage = printerErr;
+            else if (printers.Count == 0) infoMessage = L.T("ams.no_printers");
+            if (InitialSpoolId.HasValue && spools.Any(s => s.Id == InitialSpoolId.Value)) selectedSpoolId = InitialSpoolId.Value;
+            else if (spools.Count > 0 && selectedSpoolId == 0) selectedSpoolId = spools[0].Id;
+            if (printers.Count > 0 && selectedPrinterId == 0) selectedPrinterId = printers[0].Id;
+            await LoadSlotsAsync();
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { loading = false; }
+    }
+
+    private async Task OnPrinterChangedAsync(string v)
+    {
+        if (!int.TryParse(v, out var id) || id == selectedPrinterId) return;
+        selectedPrinterId = id;
+        await LoadSlotsAsync();
+    }
+
+    private async Task LoadSlotsAsync()
+    {
+        if (selectedPrinterId <= 0 || Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) { slotMap = []; return; }
+        slotMap = await bambuddy.GetPrinterAmsSlotsAsync(selectedPrinterId);
+    }
+
+    private BambuddyManager.AmsSlotInfo? GetSlot(int amsId, int trayId) =>
+        slotMap.TryGetValue((amsId, trayId), out var info) ? info : null;
+
+    private void StartTap() { errorMessage = null; successMessage = null; infoMessage = null; waitingForTagTap = true; Scanner.BeginAmsTagSelection(); }
+    private void CancelTap() { waitingForTagTap = false; Scanner.CancelAmsTagSelection(); }
+
+    private void OnAmsTagTapped(SpoolResponse? matched, string uid) => _ = InvokeAsync(() =>
+    {
+        waitingForTagTap = false;
+        if (matched != null)
+        {
+            if (!spools.Any(s => s.Id == matched.Id)) spools.Insert(0, matched);
+            selectedSpoolId = matched.Id;
+            infoMessage = L.T("ams.tap_matched", matched.Id, SpoolLabel(matched));
+            Toasts.Show(infoMessage, ToastKind.Success);
+        }
+        else
+        {
+            errorMessage = L.T("ams.tap_not_in_bambuddy", uid);
+            Toasts.Show(errorMessage, ToastKind.Error, true);
+        }
+        StateHasChanged();
+    });
+
+    private async Task AssignAsync()
+    {
+        if (SelectedSpool == null || selectedPrinterId <= 0 || Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        assigning = true; errorMessage = null; successMessage = null;
+        try
+        {
+            var trayId = selectedAmsId == 255 ? 254 : selectedTrayId;
+            var (ok, err) = await bambuddy.AssignSpoolToAmsSlotAsync(SelectedSpool.Id, selectedPrinterId, selectedAmsId, trayId);
+            if (ok) { successMessage = L.T("custom_tag.assigned_ok", SelectedSpool.Id); Toasts.Show(successMessage, ToastKind.Success); await LoadSlotsAsync(); }
+            else errorMessage = err ?? L.T("msg.bambuddy_not_connected");
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { assigning = false; }
+    }
+
+    private static string SpoolLabel(SpoolResponse s) => string.Join(" ", new[] { s.Brand, s.Material, s.Subtype, s.ColorName }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    private static string SwatchCss(SpoolResponse s) { var r = (s.Rgba ?? "").Trim().TrimStart('#'); return r.Length >= 6 && r[..6].All(Uri.IsHexDigit) ? $"#{r[..6]}" : "#64748B"; }
+
+    public void Dispose()
+    {
+        Scanner.AmsTagTapped -= OnAmsTagTapped;
+        if (waitingForTagTap) Scanner.CancelAmsTagSelection();
+    }
+}

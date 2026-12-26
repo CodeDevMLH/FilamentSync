@@ -1,0 +1,91 @@
+@inject IJSRuntime Js
+@inject ILogger<SpoolEditForm> Logger
+@using Microsoft.Extensions.Logging
+
+<form class="form-grid" @onsubmit="OnSave" @onsubmit:preventDefault>
+    <FormField Label="@L.T("edit.weight")" Icon="Lucide.Weight" Error="@Model.WeightError">
+        <input type="number" inputmode="decimal" step="any" min="0" @ref="weightInput" @bind="Model.Weight" />
+    </FormField>
+
+    <FormField Label="@L.T("edit.empty_weight")" Icon="Lucide.Cylinder" Error="@Model.EmptyWeightError">
+        <input type="number" inputmode="decimal" step="any" min="0" @bind="Model.EmptyWeight" />
+    </FormField>
+
+    <FormField Label="@L.T("edit.price")" Icon="Lucide.Tag" Error="@Model.PriceError" HasValue="Model.Price != null" OnClear="() => Model.Price = null">
+        <input type="number" inputmode="decimal" step="any" min="0" @bind="Model.Price" />
+    </FormField>
+
+    @if (Fields.BuyDate)
+    {
+        <FormField Label="@L.T("edit.buy_date")" Icon="Lucide.Calendar">
+            <input type="date" @bind="Model.BuyDate" />
+        </FormField>
+    }
+
+    @if (Fields.LotNr)
+    {
+        <FormField Label="@L.T("edit.lot_nr")" Icon="Lucide.Hash" HasValue="!string.IsNullOrEmpty(Model.LotNr)" OnClear="() => Model.LotNr = null">
+            <input type="text" @bind="Model.LotNr" />
+        </FormField>
+    }
+
+    <div class="span-2">
+        <FormField Label="@L.T("edit.location")" Icon="Lucide.MapPin" HasValue="!string.IsNullOrEmpty(Model.Location)" OnClear="() => Model.Location = null">
+            <input type="text" autocomplete="off" @bind="Model.Location" />
+        </FormField>
+        @if (Locations.Any())
+        {
+            <div class="accent-picker" style="margin-top: 8px;">
+                @foreach (var location in Locations)
+                {
+                    var loc = location;
+                    var isSelected = string.Equals(Model.Location?.Trim(), loc, StringComparison.OrdinalIgnoreCase);
+                    <button type="button"
+                            class="accent-chip @(isSelected ? "selected" : null)"
+                            style="padding: 5px 10px; font-size: calc(12px * var(--text-scale));"
+                            @onclick="() => Model.Location = loc">
+                        <Blazicon Svg="Lucide.MapPin" /> @loc
+                    </button>
+                }
+            </div>
+        }
+    </div>
+
+    <div class="form-actions span-2">
+        <button type="button" class="btn btn-tertiary" @onclick="OnCancel">@(CancelText ?? L.T("common.cancel"))</button>
+        <button type="submit" class="btn btn-primary"><Blazicon Svg="Lucide.Save" /> @L.T("common.save")</button>
+    </div>
+</form>
+
+@code {
+    private ElementReference weightInput;
+
+    [Parameter, EditorRequired] public SpoolEditModel Model { get; set; } = null!;
+
+    /// <summary>Which optional fields the backend keeps (Buy date / Lot nr).</summary>
+    [Parameter] public SpoolEditFields Fields { get; set; } = new(BuyDate: true, LotNr: true);
+
+    [Parameter] public IEnumerable<string> Locations { get; set; } = [];
+
+    [Parameter] public string? CancelText { get; set; }
+
+    [Parameter] public EventCallback OnSave { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    /// <summary>
+    /// Focuses the weight field with its value selected, and scrolls the card to the top of the screen so the
+    /// keyboard that opens next doesn't cover it.
+    /// </summary>
+    public async Task FocusWeightAsync()
+    {
+        try
+        {
+            await Js.InvokeVoidAsync("bambuman.focusSpoolEdit", weightInput);
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, "Error focusing the weight field");
+        }
+    }
+}

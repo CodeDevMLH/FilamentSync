@@ -1,0 +1,183 @@
+@page "/ams"
+@page "/ams/{InitialSpoolId:int}"
+@inherits ObservingComponentBase
+
+<PageHeader Title="@L.T("ams.title")" Icon="Lucide.Server">
+    <Subtitle>@L.T("ams.subtitle")</Subtitle>
+</PageHeader>
+
+@if (IsBambuddy)
+{
+    <div class="ptr-wrap"
+         @ref="ptrElement"
+         data-pull="@L.T("inv.pull_to_refresh")"
+         data-release="@L.T("inv.release_to_refresh")"
+         data-refreshing="@L.T("ams.refreshing")"
+         aria-hidden="true">
+        <div class="ptr-pill">
+            <span class="ptr-icon"><Blazicon Svg="Lucide.RefreshCw" /></span>
+            <span class="ptr-text">@L.T("inv.pull_to_refresh")</span>
+        </div>
+    </div>
+}
+
+<div class="stack">
+
+    @if (!IsBambuddy)
+    {
+        <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@L.T("inv.need_bambuddy")" />
+    }
+    else
+    {
+        <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@errorMessage" />
+        <Banner Kind="success" Label="@L.T("common.success")" Icon="Lucide.CircleCheck" Message="@successMessage" />
+        <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@infoMessage" />
+
+        @* Step 1: Printer & AMS Slot *@
+        <div class="card">
+            <div class="section-title">@L.T("ams.step_slot")</div>
+
+            <div class="stack">
+                <CustomSelect Label="@L.T("custom_tag.printer")"
+                              Icon="Lucide.Server"
+                              Value="@selectedPrinterId.ToString()"
+                              ValueChanged="OnPrinterChangedAsync"
+                              Options="PrinterOptions" />
+
+                <CustomSelect Label="@L.T("custom_tag.ams_unit")"
+                              Icon="Lucide.Boxes"
+                              Value="@selectedAmsId.ToString()"
+                              ValueChanged="v => { if (int.TryParse(v, out var id)) selectedAmsId = id; }"
+                              Options="AmsUnitOptions" />
+
+                @if (selectedAmsId != 255)
+                {
+                    <div>
+                        <div class="field-label" style="margin-bottom: 6px;">@L.T("custom_tag.slot")</div>
+                        <div class="ams-slot-grid" role="radiogroup" aria-label="@L.T("custom_tag.slot")">
+                            @for (var i = 0; i < 4; i++)
+                            {
+                                var slotIndex = i;
+                                var loaded = GetSlot(selectedAmsId, slotIndex);
+                                <button type="button"
+                                        role="radio"
+                                        aria-checked="@(selectedTrayId == slotIndex)"
+                                        class="ams-slot-btn @(selectedTrayId == slotIndex ? "selected" : null)"
+                                        @onclick="() => selectedTrayId = slotIndex">
+                                    <div class="ams-slot-top">
+                                        <span>Slot @(slotIndex + 1)</span>
+                                        @if (loaded?.RemainPercent != null)
+                                        {
+                                            <span class="subtle">@loaded.RemainPercent%</span>
+                                        }
+                                    </div>
+                                    <div class="ams-slot-spool">
+                                        @if (loaded != null)
+                                        {
+                                            <span class="ams-slot-dot" style="background: #@(loaded.ColorHex ?? "64748B")"></span>
+                                            <span class="ams-slot-label">
+                                                @(loaded.SpoolId.HasValue ? $"#{loaded.SpoolId} · {loaded.Label}" : loaded.Label)
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <span class="ams-slot-dot empty"></span>
+                                            <span class="ams-slot-label subtle">@L.T("ams.slot_empty")</span>
+                                        }
+                                    </div>
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    var extLoaded = GetSlot(255, 254);
+                    <div class="ams-slot-btn selected" style="cursor: default;">
+                        <div class="ams-slot-top">
+                            <span>@L.T("custom_tag.external_spool") · @L.T("ams.current_external")</span>
+                            @if (extLoaded?.RemainPercent != null)
+                            {
+                                <span class="subtle">@extLoaded.RemainPercent%</span>
+                            }
+                        </div>
+                        <div class="ams-slot-spool">
+                            @if (extLoaded != null)
+                            {
+                                <span class="ams-slot-dot" style="background: #@(extLoaded.ColorHex ?? "64748B")"></span>
+                                <span class="ams-slot-label">
+                                    @(extLoaded.SpoolId.HasValue ? $"#{extLoaded.SpoolId} · {extLoaded.Label}" : extLoaded.Label)
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="ams-slot-dot empty"></span>
+                                <span class="ams-slot-label subtle">@L.T("ams.slot_empty")</span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+
+        @* Step 2: Choose spool OR tap NFC tag *@
+        <div class="card">
+            <div class="section-title">@L.T("ams.step_spool")</div>
+
+            <div class="stack">
+                @if (waitingForTagTap)
+                {
+                    <div class="connecting">
+                        <div class="spinner"></div>
+                        <div>@L.T("ams.waiting_tap")</div>
+                    </div>
+                    <button type="button" class="btn btn-outline btn-block" @onclick="CancelTapToSelect">
+                        <Blazicon Svg="Lucide.CircleX" /> @L.T("custom_tag.stop_waiting")
+                    </button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-accent-outline btn-block" @onclick="StartTapToSelect">
+                        <Blazicon Svg="Lucide.Nfc" /> @L.T("ams.tap_tag_btn")
+                    </button>
+                }
+
+                <FormField Icon="Lucide.Search" HasValue="!string.IsNullOrEmpty(search)" OnClear="() => search = string.Empty">
+                    <input type="search" placeholder="@L.T("inv.search_placeholder")" @bind="search" @bind:event="oninput" />
+                </FormField>
+
+                @if (spools.Count == 0)
+                {
+                    <p class="small subtle">@L.T("custom_tag.no_spools")</p>
+                }
+                else
+                {
+                    <div class="search-results">
+                        @foreach (var spool in FilteredSpools.Take(30))
+                        {
+                            var isSelected = spool.Id == selectedSpoolId;
+                            <button type="button"
+                                    class="search-result-item @(isSelected ? "selected" : null)"
+                                    style="@(isSelected ? "background: var(--primary-soft); color: var(--on-primary-soft); font-weight: 600;" : null)"
+                                    @onclick="() => selectedSpoolId = spool.Id">
+                                <span class="accent-dot" style="background: @SwatchCss(spool); flex-shrink: 0;"></span>
+                                <span style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                    #@spool.Id · @SpoolLabel(spool)
+                                </span>
+                                @if (isSelected)
+                                {
+                                    <Blazicon Svg="Lucide.CircleCheck" />
+                                }
+                            </button>
+                        }
+                    </div>
+                }
+
+                <button type="button" class="btn btn-primary btn-block" disabled="@(assigning || SelectedSpool == null || selectedPrinterId <= 0)" @onclick="AssignToAmsAsync">
+                    <Blazicon Svg="Lucide.Server" /> @L.T("custom_tag.assign_btn")
+                </button>
+            </div>
+        </div>
+    }
+
+</div>

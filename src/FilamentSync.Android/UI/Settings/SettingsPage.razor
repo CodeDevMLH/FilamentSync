@@ -1,0 +1,308 @@
+@page "/settings"
+@inherits ObservingComponentBase
+@using BambuMan.UI.Consent
+
+<PageHeader Title="@L.T("settings.title")" Icon="Lucide.Settings">
+    <Subtitle>@L.T("settings.subtitle")</Subtitle>
+</PageHeader>
+
+<div class="stack">
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.language")</div>
+
+        <div class="segmented compact" role="radiogroup" aria-label="@L.T("settings.language")">
+            @foreach (var language in Enum.GetValues<AppLanguage>())
+            {
+                <button type="button" role="radio" aria-checked="@(Vm.AppLanguage == language)" class="@(Vm.AppLanguage == language ? "selected" : null)" @onclick="() => SelectAppLanguage(language)">
+                    @language.ShortCode()
+                </button>
+            }
+        </div>
+
+        <p class="small subtle">@Vm.AppLanguage.NativeName() — @L.T("settings.language_desc")</p>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.backend")</div>
+
+        <div class="segmented" role="radiogroup">
+            @foreach (var backend in Enum.GetValues<InventoryBackend>())
+            {
+                <button type="button" role="radio" aria-checked="@(Vm.InventoryBackend == backend)" class="@(Vm.InventoryBackend == backend ? "selected" : null)" @onclick="() => SelectBackend(backend)">
+                    @backend.DisplayName()
+                </button>
+            }
+        </div>
+
+        <p class="small subtle">
+            @switch (Vm.InventoryBackend)
+            {
+                case InventoryBackend.Bambuddy:
+                    @L.T("settings.backend_bambuddy")
+                    break;
+                case InventoryBackend.Spoolman:
+                    @L.T("settings.backend_spoolman")
+                    break;
+                default:
+                    @L.T("settings.backend_none")
+                    break;
+            }
+        </p>
+    </div>
+
+    @if (Vm.ShowServerUrl)
+    {
+        <div class="card">
+            <div class="section-title">@L.T("settings.connection")</div>
+
+            <div class="stack">
+                <div class="field-row">
+                    <FormField Label="@L.T("settings.server_url")" Icon="Lucide.Link" Error="@Vm.ServerUrlError">
+                        <input type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://192.168.1.10:8000" @bind="Vm.ServerUrl" @bind:after="Persist" />
+                    </FormField>
+                    <button type="button" class="btn btn-accent-outline" @onclick='() => ScanQrAsync("server_url")'><Blazicon Svg="Lucide.QrCode" /> @L.T("common.scan_qr")</button>
+                </div>
+
+                @if (Vm.IsBambuddy)
+                {
+                    <div class="field-row">
+                        <FormField Label="@L.T("settings.bambuddy_api_key")" Icon="Lucide.Key" Error="@Vm.BambuddyApiKeyError" HasValue="!string.IsNullOrEmpty(Vm.BambuddyApiKey)" OnClear="ClearApiKey">
+                            <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="Vm.BambuddyApiKey" @bind:after="Persist" />
+                        </FormField>
+                        <button type="button" class="btn btn-accent-outline" @onclick='() => ScanQrAsync("bambuddy_key")'><Blazicon Svg="Lucide.QrCode" /> @L.T("common.scan_qr")</button>
+                    </div>
+                }
+
+                <div>
+                    <button type="button" class="btn btn-outline" disabled="@testingConnection" @onclick="TestConnectionAsync">
+                        <Blazicon Svg="Lucide.Plug" /> @(testingConnection ? L.T("settings.testing") : L.T("settings.test_url", Vm.InventoryBackend.DisplayName()))
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (Vm.IsBambuddy)
+    {
+        <div class="card">
+            <div class="section-title">@L.T("settings.tag_id_format")</div>
+
+            <div class="segmented" role="radiogroup" aria-label="@L.T("settings.tag_id_format")">
+                <button type="button" role="radio" aria-checked="@(Vm.BambuddyTagIdMode == BambuddyTagIdMode.TrayUuid)" class="@(Vm.BambuddyTagIdMode == BambuddyTagIdMode.TrayUuid ? "selected" : null)" @onclick="() => SelectBambuddyTagIdMode(BambuddyTagIdMode.TrayUuid)">
+                    @L.T("settings.tag_id_tray_uuid")
+                </button>
+                <button type="button" role="radio" aria-checked="@(Vm.BambuddyTagIdMode == BambuddyTagIdMode.TagUid)" class="@(Vm.BambuddyTagIdMode == BambuddyTagIdMode.TagUid ? "selected" : null)" @onclick="() => SelectBambuddyTagIdMode(BambuddyTagIdMode.TagUid)">
+                    @L.T("settings.tag_id_tag_uid")
+                </button>
+            </div>
+
+            <p class="small subtle">
+                @(Vm.BambuddyTagIdMode == BambuddyTagIdMode.TrayUuid ? L.T("settings.tag_id_tray_desc") : L.T("settings.tag_id_uid_desc"))
+            </p>
+
+            <div class="toggle-list">
+                <ToggleRow Title="@L.T("settings.bambuddy_color_catalog")" Description="@L.T("settings.bambuddy_color_catalog_desc")" Value="Vm.UseBambuddyColorCatalog" ValueChanged="v => Set(() => Vm.UseBambuddyColorCatalog = v)" />
+            </div>
+        </div>
+    }
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.filament_db")</div>
+
+        <CustomSelect Label="@L.T("settings.filament_db")"
+                      Icon="Lucide.Boxes"
+                      Value="@Vm.FilamentCatalogSource.ToString()"
+                      ValueChanged="SelectFilamentCatalogSource"
+                      Options="CatalogSourceOptions" />
+
+        <p class="small subtle">@L.T("settings.filament_db_desc")</p>
+
+        @if (cacheStatus != null)
+        {
+            <div class="small subtle" style="margin-top: 8px;">
+                <strong>@L.T("settings.db_cache"):</strong>
+                @L.T("settings.db_status", cacheStatus.OfdBarcodeCount, cacheStatus.CommunityBarcodeCount, cacheStatus.LearnedBarcodeCount)
+            </div>
+        }
+
+        <div class="card-actions" style="margin-top: 10px;">
+            <button type="button" class="btn btn-outline btn-sm" disabled="@refreshingDatabases" @onclick="RefreshDatabasesAsync">
+                <Blazicon Svg="Lucide.RefreshCw" /> @(refreshingDatabases ? L.T("settings.db_refreshing") : L.T("settings.db_refresh"))
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" disabled="@refreshingDatabases" @onclick="ClearDatabaseCache">
+                <Blazicon Svg="Lucide.Trash" /> @L.T("settings.db_clear_cache")
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.appearance")</div>
+
+        <div class="stack">
+            <div>
+                <div class="field-label" style="margin-bottom: 6px;">@L.T("settings.theme")</div>
+                <div class="segmented compact" role="radiogroup" aria-label="@L.T("settings.theme")">
+                    @foreach (var mode in Enum.GetValues<AppThemeMode>())
+                    {
+                        <button type="button" role="radio" aria-checked="@(Vm.AppThemeMode == mode)" class="@(Vm.AppThemeMode == mode ? "selected" : null)" @onclick="() => SelectAppThemeMode(mode)">
+                            @ThemeLabel(mode)
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div>
+                <div class="field-label" style="margin-bottom: 6px;">@L.T("settings.accent")</div>
+                <div class="accent-picker" role="radiogroup" aria-label="@L.T("settings.accent")">
+                    @foreach (var accent in Enum.GetValues<AppAccentColor>())
+                    {
+                        <button type="button" role="radio" aria-checked="@(Vm.AppAccentColor == accent)" class="accent-chip @(Vm.AppAccentColor == accent ? "selected" : null)" @onclick="() => SelectAppAccentColor(accent)">
+                            <span class="accent-dot" style="background: @accent.SwatchHex()"></span>
+                            @AccentLabel(accent)
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div>
+                <div class="field-label" style="margin-bottom: 6px;">@L.T("settings.text_size")</div>
+                <div class="segmented compact" role="radiogroup" aria-label="@L.T("settings.text_size")">
+                    @foreach (var scale in Enum.GetValues<TextScale>())
+                    {
+                        <button type="button" role="radio" aria-checked="@(Vm.TextScale == scale)" class="@(Vm.TextScale == scale ? "selected" : null)" @onclick="() => SelectTextScale(scale)">
+                            @scale.DisplayName()
+                        </button>
+                    }
+                </div>
+                <p class="small subtle" style="margin-top: 6px;">@L.T("settings.text_size_desc")</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.scanning")</div>
+
+        <div class="toggle-list">
+            <ToggleRow Title="@L.T("settings.vibrate_on_scan")" Description="@L.T("settings.vibrate_on_scan_desc")" Value="Vm.VibrateOnScan" ValueChanged="v => Set(() => Vm.VibrateOnScan = v)" />
+
+            <ToggleRow Title="@L.T("settings.sound_on_scan")" Description="@L.T("settings.sound_on_scan_desc")" Value="Vm.SoundOnScan" ValueChanged="v => Set(() => Vm.SoundOnScan = v)" />
+
+            <ToggleRow Title="@L.T("settings.include_empty_weight")" Description="@L.T("settings.include_empty_weight_desc")" Value="Vm.IncludeEmptyWeightInScan" ValueChanged="v => Set(() => Vm.IncludeEmptyWeightInScan = v)" />
+
+            <ToggleRow Title="@L.T("settings.nfc_upload")" Description="@L.T("settings.nfc_upload_desc")" Value="Vm.FullTagScanAndUpload" ValueChanged="SetFullTagScanAndUpload">
+                <TitleExtra>
+                    <button type="button" class="info-button" aria-label="About the NFC data upload" @onclick="ShowConsentInfo"><Blazicon Svg="Lucide.Info" /></button>
+                </TitleExtra>
+            </ToggleRow>
+
+            @if (Vm.IsNoBackend)
+            {
+                <ToggleRow Title="@L.T("settings.store_locally")" Description="@L.T("settings.store_locally_desc")" Value="Vm.StoreSpoolsLocally" ValueChanged="v => Set(() => Vm.StoreSpoolsLocally = v)" />
+            }
+
+            @if (Vm.ShowInventoryOptions)
+            {
+                <ToggleRow Title="@L.T("settings.import_unknown")" Description="@L.T("settings.import_unknown_desc")" Value="Vm.UnknownFilamentEnabled" ValueChanged="v => Set(() => Vm.UnknownFilamentEnabled = v)" />
+            }
+
+            <ToggleRow Title="@L.T("settings.show_logs")" Value="Vm.ShowLogsOnMainPage" ValueChanged="v => Set(() => Vm.ShowLogsOnMainPage = v)" />
+
+            @if (Vm.CanEditSpools)
+            {
+                <ToggleRow Title="@L.T("settings.show_keyboard")" Description="@L.T("settings.show_keyboard_desc")" Value="Vm.ShowKeyboardOnSpoolRead" ValueChanged="v => Set(() => Vm.ShowKeyboardOnSpoolRead = v)" />
+
+                <ToggleRow Title="@L.T("main.override_location")" Description="@L.T("main.override_location_desc")" Value="Vm.OverrideLocationOnRead" ValueChanged="v => Set(() => Vm.OverrideLocationOnRead = v)" />
+            }
+        </div>
+    </div>
+
+    @* Read spools that are only shown, not kept, have nothing to put the defaults on. *@
+    @if (Vm.CanEditSpools)
+    {
+        <div class="card">
+            <div class="section-title">@L.T("settings.defaults")</div>
+
+            <div class="form-grid collapse">
+                @if (Vm.ShowBuyDateAndLotNr)
+                {
+                    <FormField Label="@L.T("edit.buy_date")" Icon="Lucide.Calendar" HasValue="Vm.BuyDate != null" OnClear="() => Set(() => Vm.BuyDate = null)">
+                        <input type="date" @bind="Vm.BuyDate" @bind:after="Persist" />
+                    </FormField>
+                }
+
+                <FormField Label="@L.T("edit.price")" Icon="Lucide.Tag" Error="@Vm.DefaultPriceError" HasValue="Vm.DefaultPrice != null" OnClear="() => Set(() => Vm.DefaultPrice = null)">
+                    <input type="number" inputmode="decimal" step="any" min="0" @bind="Vm.DefaultPrice" @bind:after="Persist" />
+                </FormField>
+
+                <FormField Label="@L.T("settings.default_empty_weight")" Icon="Lucide.Cylinder">
+                    <input type="number" inputmode="numeric" step="1" min="0" @bind="Vm.DefaultEmptyWeight" @bind:after="Persist" />
+                </FormField>
+
+                @if (Vm.ShowBuyDateAndLotNr)
+                {
+                    <FormField Label="@L.T("edit.lot_nr")" Icon="Lucide.Hash" HasValue="!string.IsNullOrEmpty(Vm.DefaultLotNr)" OnClear="() => Set(() => Vm.DefaultLotNr = null)">
+                        <input type="text" @bind="Vm.DefaultLotNr" @bind:after="Persist" />
+                    </FormField>
+                }
+
+                <div class="@(Vm.ShowBuyDateAndLotNr ? null : "span-2")">
+                    <div class="field-row">
+                        <FormField Label="@L.T("edit.location")" Icon="Lucide.MapPin" HasValue="!string.IsNullOrEmpty(Vm.DefaultLocation)" OnClear="() => Set(() => Vm.DefaultLocation = null)">
+                            <input type="text" autocomplete="off" @bind="Vm.DefaultLocation" @bind:after="Persist" />
+                        </FormField>
+                        @if (Vm.ShowInventoryOptions)
+                        {
+                            <button type="button" class="btn btn-accent-outline" aria-label="Refresh locations" @onclick="RefreshLocationsAsync"><Blazicon Svg="Lucide.RefreshCw" /></button>
+                        }
+                    </div>
+                    @if (Vm.ExistingLocations.Any())
+                    {
+                        <div class="accent-picker" style="margin-top: 8px;">
+                            @foreach (var location in Vm.ExistingLocations)
+                            {
+                                var loc = location;
+                                var isSelected = string.Equals(Vm.DefaultLocation?.Trim(), loc, StringComparison.OrdinalIgnoreCase);
+                                <button type="button"
+                                        class="accent-chip @(isSelected ? "selected" : null)"
+                                        style="padding: 5px 10px; font-size: calc(12px * var(--text-scale));"
+                                        @onclick="() => Set(() => Vm.DefaultLocation = loc)">
+                                    <Blazicon Svg="Lucide.MapPin" /> @loc
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+            <p class="small subtle" style="margin-top: 6px;">@L.T("settings.quick_location_hint")</p>
+        </div>
+    }
+
+    <div class="card">
+        <div class="section-title">@L.T("settings.about")</div>
+        <div class="about-head">
+            <img src="img/logo.svg" alt="FilamentSync" />
+            <div>
+                <div style="font-weight: 700; font-size: calc(16px * var(--text-scale));">FilamentSync</div>
+                <div class="small subtle">@L.T("settings.about_desc")</div>
+            </div>
+        </div>
+        <div class="about-meta">
+            <div>
+                <div class="small subtle">@L.T("settings.version")</div>
+                <div style="font-weight: 600;">v@(AppVersionString)</div>
+            </div>
+            <div>
+                <div class="small subtle">@L.T("settings.developer")</div>
+                <div style="font-weight: 600;">CodeDevMLH</div>
+            </div>
+            <div style="grid-column: 1 / -1;">
+                <div class="small subtle">@L.T("settings.about_based_on")</div>
+                <div style="font-weight: 600;">@L.T("settings.about_mix")</div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<TagUploadConsentDialog Visible="consentVisible" Dismissible="consentDismissible" OnResult="OnConsentResultAsync" OnDismissed="() => consentVisible = false" />

@@ -1,0 +1,489 @@
+@page "/inventory"
+@inject DesktopSettingsService Settings
+@inject IInventoryBackendResolver Backends
+@inject DesktopToastService Toasts
+
+<PageHeader Title="@L.T("inv.title")" Icon="Lucide.Boxes">
+    <Subtitle>@L.T("inv.subtitle", spools.Count)</Subtitle>
+    <Actions>
+        @if (IsBambuddy)
+        {
+            <button type="button" class="btn btn-outline btn-sm" disabled="@loading" @onclick="LoadAsync">
+                <Blazicon Svg="Lucide.RefreshCw" /> @L.T("common.refresh")
+            </button>
+        }
+    </Actions>
+</PageHeader>
+
+<div class="stack">
+    @if (!IsBambuddy)
+    {
+        <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@L.T("inv.need_bambuddy")" />
+    }
+    else
+    {
+        <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@errorMessage" />
+
+        <div class="card">
+            <div class="form-grid collapse">
+                <FormField Icon="Lucide.Search" HasValue="!string.IsNullOrEmpty(search)" OnClear="() => search = string.Empty">
+                    <input type="search" placeholder="@L.T("inv.search_placeholder")" @bind="search" @bind:event="oninput" />
+                </FormField>
+
+                <CustomSelect Icon="Lucide.MapPin" Value="@locationFilter" ValueChanged="v => locationFilter = v" Options="LocationOptions" />
+            </div>
+        </div>
+
+        @if (loading)
+        {
+            <div class="card connecting"><div class="spinner"></div> @L.T("main.connecting")</div>
+        }
+        else if (spools.Count == 0)
+        {
+            <div class="card"><p class="muted small">@L.T("inv.empty")</p></div>
+        }
+        else
+        {
+            var items = FilteredSpools.ToList();
+            if (items.Count == 0)
+            {
+                <div class="card">
+                    <p class="muted small">@L.T("spools.no_match")</p>
+                    <button type="button" class="btn btn-outline btn-sm" style="margin-top: 8px;" @onclick="() => { search = string.Empty; locationFilter = AllLocationsValue; }">
+                        @L.T("spools.clear_filter")
+                    </button>
+                </div>
+            }
+            else
+            {
+                <div class="stack">
+                    @foreach (var spool in items)
+                    {
+                        var stats = RemainingStats(spool);
+                        var isExpanded = expandedSpoolId == spool.Id;
+
+                        <div class="inv-item">
+                            <div class="inv-row" style="cursor: pointer;" @onclick="() => ToggleExpand(spool)">
+                                <span class="inv-swatch" style="background: @SwatchCss(spool)"></span>
+                                <div style="flex: 1; min-width: 0;">
+                                    <div style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                                        #@spool.Id · @SpoolTitle(spool)
+                                    </div>
+                                    <div class="small subtle" style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 3px; align-items: center;">
+                                        <span>@L.T("inv.remaining", stats.Remaining, stats.Total)</span>
+                                        @if (!string.IsNullOrWhiteSpace(spool.StorageLocation))
+                                        {
+                                            <span class="pill primary"><Blazicon Svg="Lucide.MapPin" /> @spool.StorageLocation</span>
+                                        }
+                                        <span class="pill @(HasTag(spool) ? "success" : null)">
+                                            <Blazicon Svg="Lucide.Nfc" /> @(HasTag(spool) ? L.T("inv.tagged") : L.T("inv.untagged"))
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="inv-progress" aria-hidden="true">
+                                <div class="inv-progress-fill" style="width: @stats.Percent%"></div>
+                            </div>
+
+                            @if (isExpanded)
+                            {
+                                <div class="stack" style="padding-top: 6px; border-top: 1px solid var(--border);">
+                                    <div class="form-grid collapse">
+                                        <FormField Label="@L.T("inv.gross_weight")" Icon="Lucide.Weight">
+                                            <input type="number" step="1" min="0" @bind="editGrossWeight" />
+                                        </FormField>
+                                        <FormField Label="@L.T("edit.location")" Icon="Lucide.MapPin" HasValue="!string.IsNullOrEmpty(editLocation)" OnClear="() => editLocation = string.Empty">
+                                            <input type="text" @bind="editLocation" />
+                                        </FormField>
+                                    </div>
+                                    @if (knownLocations.Length > 0)
+                                    {
+                                        <div class="accent-picker">
+                                            @foreach (var location in knownLocations)
+                                            {
+                                                var loc = location;
+                                                var isSelected = string.Equals(editLocation?.Trim(), loc, StringComparison.OrdinalIgnoreCase);
+                                                <button type="button"
+                                                        class="accent-chip @(isSelected ? "selected" : null)"
+                                                        style="padding: 5px 10px; font-size: calc(12px * var(--text-scale));"
+                                                        @onclick="() => editLocation = loc">
+                                                    <Blazicon Svg="Lucide.MapPin" /> @loc
+                                                </button>
+                                            }
+                                        </div>
+                                    }
+                                    <div class="inv-actions-stack">
+                                        <button type="button" class="btn btn-primary btn-block" disabled="@saving" @onclick="() => SaveEditAsync(spool)">
+                                            <Blazicon Svg="Lucide.Save" /> @L.T("common.save")
+                                        </button>
+                                        <button type="button" class="btn btn-accent-outline btn-block" disabled="@saving" @onclick="() => QuickMoveAsync(spool)">
+                                            <Blazicon Svg="Lucide.MapPin" /> @L.T("inv.move_to", QuickLocationTarget)
+                                        </button>
+                                        <button type="button" class="btn btn-outline btn-block" disabled="@saving" @onclick="() => OpenAmsModalAsync(spool)">
+                                            <Blazicon Svg="Lucide.Server" /> @L.T("inv.assign_ams")
+                                        </button>
+                                        <div class="inv-danger-row">
+                                            <button type="button" class="btn btn-outline" disabled="@saving" @onclick="() => { pendingConfirmSpool = spool; pendingConfirmIsDelete = false; }">
+                                                <Blazicon Svg="Lucide.Package" /> @L.T("inv.archive")
+                                            </button>
+                                            <button type="button" class="btn btn-danger-outline" disabled="@saving" @onclick="() => { pendingConfirmSpool = spool; pendingConfirmIsDelete = true; }">
+                                                <Blazicon Svg="Lucide.Trash" /> @L.T("inv.delete")
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        }
+    }
+</div>
+
+@if (pendingConfirmSpool != null)
+{
+    <div class="color-modal-backdrop" @onclick="() => pendingConfirmSpool = null">
+        <div class="color-modal" @onclick:stopPropagation="true">
+            <div class="color-modal-header">
+                <div class="color-modal-title">@L.T(pendingConfirmIsDelete ? "inv.delete" : "inv.archive")</div>
+                <button type="button" class="btn-icon" aria-label="@L.T("common.close")" @onclick="() => pendingConfirmSpool = null">
+                    <Blazicon Svg="Lucide.CircleX" />
+                </button>
+            </div>
+            <p class="small">
+                @L.T(pendingConfirmIsDelete ? "inv.confirm_delete" : "inv.confirm_archive", pendingConfirmSpool.Id, SpoolTitle(pendingConfirmSpool))
+            </p>
+            <div class="color-custom-actions">
+                <button type="button" class="btn btn-outline" @onclick="() => pendingConfirmSpool = null">@L.T("common.cancel")</button>
+                <button type="button" class="btn @(pendingConfirmIsDelete ? "btn-danger" : "btn-primary")" disabled="@saving" @onclick="ConfirmPendingActionAsync">
+                    <Blazicon Svg="@(pendingConfirmIsDelete ? Lucide.Trash : Lucide.Package)" /> @L.T(pendingConfirmIsDelete ? "inv.delete" : "inv.archive")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@if (amsModalSpool != null)
+{
+    <div class="color-modal-backdrop" @onclick="() => amsModalSpool = null">
+        <div class="color-modal" style="max-width: 440px; max-height: 86vh; overflow-y: auto;" @onclick:stopPropagation="true">
+            <div class="color-modal-header">
+                <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                    <span class="accent-dot" style="background: @SwatchCss(amsModalSpool); width: 20px; height: 20px; flex-shrink: 0;"></span>
+                    <div style="min-width: 0;">
+                        <div class="color-modal-title">@L.T("inv.assign_ams")</div>
+                        <div class="small subtle" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">#@amsModalSpool.Id · @SpoolTitle(amsModalSpool)</div>
+                    </div>
+                </div>
+                <button type="button" class="btn-icon" aria-label="@L.T("common.close")" @onclick="() => amsModalSpool = null">
+                    <Blazicon Svg="Lucide.CircleX" />
+                </button>
+            </div>
+
+            <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@amsError" />
+
+            @if (amsLoading)
+            {
+                <div class="connecting"><div class="spinner"></div> @L.T("main.connecting")</div>
+            }
+            else if (amsPrinters.Count > 0)
+            {
+                <div class="stack">
+                    <CustomSelect Label="@L.T("custom_tag.printer")" Icon="Lucide.Server" Value="@amsPrinterId.ToString()" ValueChanged="OnAmsPrinterChangedAsync" Options="AmsPrinterOptions" />
+                    <CustomSelect Label="@L.T("custom_tag.ams_unit")" Icon="Lucide.Boxes" Value="@amsUnitId.ToString()" ValueChanged="v => { if (int.TryParse(v, out var id)) amsUnitId = id; }" Options="AmsUnitOptions" />
+
+                    @if (amsUnitId != 255)
+                    {
+                        <div>
+                            <div class="field-label" style="margin-bottom: 6px;">@L.T("custom_tag.slot")</div>
+                            <div class="ams-slot-grid" role="radiogroup">
+                                @for (var i = 0; i < 4; i++)
+                                {
+                                    var slotIndex = i;
+                                    var loaded = GetAmsSlot(amsUnitId, slotIndex);
+                                    <button type="button" role="radio" aria-checked="@(amsTrayId == slotIndex)" class="ams-slot-btn @(amsTrayId == slotIndex ? "selected" : null)" @onclick="() => amsTrayId = slotIndex">
+                                        <div class="ams-slot-top">
+                                            <span>Slot @(slotIndex + 1)</span>
+                                            @if (loaded?.RemainPercent != null) { <span class="subtle">@loaded.RemainPercent%</span> }
+                                        </div>
+                                        <div class="ams-slot-spool">
+                                            @if (loaded != null)
+                                            {
+                                                <span class="ams-slot-dot" style="background: #@(loaded.ColorHex ?? "64748B")"></span>
+                                                <span class="ams-slot-label">@(loaded.SpoolId.HasValue ? $"#{loaded.SpoolId} · {loaded.Label}" : loaded.Label)</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="ams-slot-dot empty"></span>
+                                                <span class="ams-slot-label subtle">@L.T("ams.slot_empty")</span>
+                                            }
+                                        </div>
+                                    </button>
+                                }
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        var extLoaded = GetAmsSlot(255, 254);
+                        <div class="ams-slot-btn selected" style="cursor: default;">
+                            <div class="ams-slot-top">
+                                <span>@L.T("custom_tag.external_spool") · @L.T("ams.current_external")</span>
+                                @if (extLoaded?.RemainPercent != null) { <span class="subtle">@extLoaded.RemainPercent%</span> }
+                            </div>
+                            <div class="ams-slot-spool">
+                                @if (extLoaded != null)
+                                {
+                                    <span class="ams-slot-dot" style="background: #@(extLoaded.ColorHex ?? "64748B")"></span>
+                                    <span class="ams-slot-label">@(extLoaded.SpoolId.HasValue ? $"#{extLoaded.SpoolId} · {extLoaded.Label}" : extLoaded.Label)</span>
+                                }
+                                else
+                                {
+                                    <span class="ams-slot-dot empty"></span>
+                                    <span class="ams-slot-label subtle">@L.T("ams.slot_empty")</span>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+
+            <div class="color-custom-actions">
+                <button type="button" class="btn btn-outline" @onclick="() => amsModalSpool = null">@L.T("common.cancel")</button>
+                <button type="button" class="btn btn-primary" disabled="@(amsAssigning || amsLoading || amsPrinterId <= 0)" @onclick="ConfirmAmsAssignAsync">
+                    <Blazicon Svg="Lucide.Server" /> @L.T("custom_tag.assign_btn")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private const string AllLocationsValue = "__all__";
+    private const string NoLocationValue = "__none__";
+
+    private List<SpoolResponse> spools = [];
+    private string[] knownLocations = [];
+    private string search = string.Empty;
+    private string locationFilter = AllLocationsValue;
+    private bool loading;
+    private bool saving;
+    private string? errorMessage;
+    private int? expandedSpoolId;
+    private decimal? editGrossWeight;
+    private string? editLocation;
+    private SpoolResponse? pendingConfirmSpool;
+    private bool pendingConfirmIsDelete;
+
+    private SpoolResponse? amsModalSpool;
+    private List<BambuddyManager.PrinterItem> amsPrinters = [];
+    private Dictionary<(int AmsId, int TrayId), BambuddyManager.AmsSlotInfo> amsSlots = [];
+    private int amsPrinterId;
+    private int amsUnitId;
+    private int amsTrayId;
+    private bool amsLoading;
+    private bool amsAssigning;
+    private string? amsError;
+
+    private IReadOnlyList<CustomSelect.SelectOption> AmsPrinterOptions =>
+        amsPrinters.Select(p => new CustomSelect.SelectOption(p.Id.ToString(), p.Name)).ToList();
+
+    private static IReadOnlyList<CustomSelect.SelectOption> AmsUnitOptions =>
+    [
+        new("0", "AMS 1"), new("1", "AMS 2"), new("2", "AMS 3"), new("3", "AMS 4"), new("255", L.T("custom_tag.external_spool"))
+    ];
+
+    private bool IsBambuddy => Settings.Current.InventoryBackend == InventoryBackend.Bambuddy;
+
+    private string QuickLocationTarget => !string.IsNullOrWhiteSpace(Settings.Current.DefaultLocation)
+        ? Settings.Current.DefaultLocation.Trim()
+        : (L.Current == AppLanguage.German ? "Lager" : "Storage");
+
+    private IReadOnlyList<CustomSelect.SelectOption> LocationOptions
+    {
+        get
+        {
+            var list = new List<CustomSelect.SelectOption>
+            {
+                new(AllLocationsValue, L.T("common.all_locations")),
+                new(NoLocationValue, L.T("common.no_location"))
+            };
+            foreach (var loc in spools.Select(s => s.StorageLocation?.Trim()).Concat(knownLocations).Where(l => !string.IsNullOrEmpty(l)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(l => l, StringComparer.OrdinalIgnoreCase))
+                list.Add(new CustomSelect.SelectOption(loc!, loc!));
+            return list;
+        }
+    }
+
+    private IEnumerable<SpoolResponse> FilteredSpools => spools.Where(s =>
+    {
+        if (locationFilter == NoLocationValue && !string.IsNullOrWhiteSpace(s.StorageLocation)) return false;
+        if (locationFilter != AllLocationsValue && locationFilter != NoLocationValue && !string.Equals(s.StorageLocation?.Trim(), locationFilter, StringComparison.OrdinalIgnoreCase)) return false;
+        if (string.IsNullOrWhiteSpace(search)) return true;
+        var q = search.Trim();
+        return SpoolTitle(s).Contains(q, StringComparison.OrdinalIgnoreCase)
+               || (s.StorageLocation?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+               || (s.TrayUuid?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+               || (s.TagUid?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false)
+               || s.Id.ToString().Contains(q);
+    });
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (IsBambuddy) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        loading = true; errorMessage = null;
+        try
+        {
+            if (!bambuddy.IsInitialized) await bambuddy.Init();
+            var (loaded, err) = await bambuddy.ListActiveSpoolsDetailedAsync();
+            spools = loaded.OrderByDescending(s => s.Id).ToList();
+            if (!string.IsNullOrWhiteSpace(err)) errorMessage = err;
+            await bambuddy.RefreshLocationsAsync();
+            knownLocations = bambuddy.ExistingLocations;
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { loading = false; }
+    }
+
+    private void ToggleExpand(SpoolResponse spool)
+    {
+        if (expandedSpoolId == spool.Id) { expandedSpoolId = null; return; }
+        expandedSpoolId = spool.Id;
+        editGrossWeight = Math.Max(0, Math.Round((spool.LabelWeight ?? 1000) + (spool.CoreWeight ?? BambuddyManager.CoreWeight) - (spool.WeightUsed ?? 0), 0));
+        editLocation = spool.StorageLocation ?? string.Empty;
+    }
+
+    private async Task SaveEditAsync(SpoolResponse spool)
+    {
+        if (Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        saving = true; errorMessage = null;
+        try
+        {
+            var (ok, updated, err) = await bambuddy.UpdateSpoolByIdAsync(spool.Id, editGrossWeight, spool.CoreWeight ?? BambuddyManager.CoreWeight, spool.LabelWeight ?? 1000, editLocation ?? string.Empty);
+            if (ok && updated != null)
+            {
+                var idx = spools.FindIndex(s => s.Id == updated.Id);
+                if (idx >= 0) spools[idx] = updated;
+                expandedSpoolId = null;
+                Toasts.Show(L.T("inv.updated_ok", spool.Id), ToastKind.Success);
+            }
+            else errorMessage = err ?? L.T("msg.bambuddy_not_connected");
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { saving = false; }
+    }
+
+    private async Task QuickMoveAsync(SpoolResponse spool)
+    {
+        if (Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        saving = true; errorMessage = null;
+        try
+        {
+            var target = QuickLocationTarget;
+            var (ok, updated, err) = await bambuddy.UpdateSpoolByIdAsync(spool.Id, location: target);
+            if (ok && updated != null)
+            {
+                var idx = spools.FindIndex(s => s.Id == updated.Id);
+                if (idx >= 0) spools[idx] = updated;
+                editLocation = target;
+                Toasts.Show(L.T("msg.location_updated", target, SpoolTitle(spool)), ToastKind.Success);
+            }
+            else errorMessage = err ?? L.T("msg.bambuddy_not_connected");
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { saving = false; }
+    }
+
+    private async Task ConfirmPendingActionAsync()
+    {
+        var spool = pendingConfirmSpool;
+        var isDelete = pendingConfirmIsDelete;
+        pendingConfirmSpool = null;
+
+        if (spool == null || Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        saving = true; errorMessage = null;
+        try
+        {
+            var (ok, err) = isDelete
+                ? await bambuddy.DeleteSpoolAsync(spool.Id)
+                : await bambuddy.ArchiveSpoolDetailedAsync(spool.Id);
+
+            if (ok)
+            {
+                spools.RemoveAll(s => s.Id == spool.Id);
+                if (expandedSpoolId == spool.Id) expandedSpoolId = null;
+                Toasts.Show(L.T(isDelete ? "inv.deleted_ok" : "inv.archived_ok", spool.Id), ToastKind.Success);
+            }
+            else errorMessage = err ?? L.T("msg.bambuddy_not_connected");
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { saving = false; }
+    }
+
+    private async Task OpenAmsModalAsync(SpoolResponse spool)
+    {
+        amsModalSpool = spool;
+        amsError = null;
+        amsLoading = true;
+        amsSlots = [];
+        if (Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) { amsLoading = false; return; }
+        try
+        {
+            if (!bambuddy.IsInitialized) await bambuddy.Init();
+            var (printers, err) = await bambuddy.ListPrintersDetailedAsync();
+            amsPrinters = printers;
+            if (!string.IsNullOrWhiteSpace(err)) amsError = err;
+            else if (amsPrinters.Count == 0) amsError = L.T("ams.no_printers");
+            else
+            {
+                if (amsPrinterId == 0 || !amsPrinters.Any(p => p.Id == amsPrinterId)) amsPrinterId = amsPrinters[0].Id;
+                amsSlots = await bambuddy.GetPrinterAmsSlotsAsync(amsPrinterId);
+            }
+        }
+        catch (Exception ex) { amsError = ex.Message; }
+        finally { amsLoading = false; }
+    }
+
+    private async Task OnAmsPrinterChangedAsync(string v)
+    {
+        if (!int.TryParse(v, out var id) || id == amsPrinterId) return;
+        amsPrinterId = id;
+        if (Backends.Resolve(InventoryBackend.Bambuddy) is BambuddyManager bambuddy)
+            amsSlots = await bambuddy.GetPrinterAmsSlotsAsync(amsPrinterId);
+    }
+
+    private BambuddyManager.AmsSlotInfo? GetAmsSlot(int amsId, int trayId) =>
+        amsSlots.TryGetValue((amsId, trayId), out var info) ? info : null;
+
+    private async Task ConfirmAmsAssignAsync()
+    {
+        var spool = amsModalSpool;
+        if (spool == null || amsPrinterId <= 0 || Backends.Resolve(InventoryBackend.Bambuddy) is not BambuddyManager bambuddy) return;
+        amsAssigning = true; amsError = null;
+        try
+        {
+            var trayId = amsUnitId == 255 ? 254 : amsTrayId;
+            var (ok, err) = await bambuddy.AssignSpoolToAmsSlotAsync(spool.Id, amsPrinterId, amsUnitId, trayId);
+            if (ok) { amsModalSpool = null; Toasts.Show(L.T("custom_tag.assigned_ok", spool.Id), ToastKind.Success); }
+            else amsError = err ?? L.T("msg.bambuddy_not_connected");
+        }
+        catch (Exception ex) { amsError = ex.Message; }
+        finally { amsAssigning = false; }
+    }
+
+    private static string SpoolTitle(SpoolResponse s) => string.Join(" ", new[] { s.Brand, s.Material, s.Subtype, s.ColorName }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    private static string SwatchCss(SpoolResponse s) { var r = (s.Rgba ?? "").Trim().TrimStart('#'); return r.Length >= 6 && r[..6].All(Uri.IsHexDigit) ? $"#{r[..6]}" : "#64748B"; }
+    private static bool HasTag(SpoolResponse s) => !string.IsNullOrWhiteSpace(s.TrayUuid) || !string.IsNullOrWhiteSpace(s.TagUid);
+    private static (int Remaining, int Total, int Percent) RemainingStats(SpoolResponse s)
+    {
+        var total = Math.Max(1, s.LabelWeight ?? 1000);
+        var rem = Math.Clamp(total - (int)Math.Round(s.WeightUsed ?? 0), 0, total);
+        return (rem, total, (int)Math.Round(rem * 100.0 / total));
+    }
+}

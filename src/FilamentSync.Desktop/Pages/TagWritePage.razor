@@ -1,0 +1,234 @@
+@page "/tag-write"
+@implements IDisposable
+@inject DesktopScannerService Scanner
+@inject DesktopSettingsService Settings
+@inject FilamentCatalogService CatalogService
+@inject DesktopToastService Toasts
+
+<PageHeader Title="@L.T("tag.title")" Icon="Lucide.Tag">
+    <Subtitle>@L.T("tag.subtitle")</Subtitle>
+</PageHeader>
+
+<div class="stack">
+    <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@L.T("custom_tag.ams_notice")" />
+    <Banner Kind="error" Label="@L.T("common.error")" Icon="Lucide.CircleExclamationPoint" Message="@errorMessage" />
+    <Banner Kind="success" Label="@L.T("common.success")" Icon="Lucide.CircleCheck" Message="@successMessage" />
+    <Banner Kind="info" Label="@L.T("common.info")" Icon="Lucide.Info" Message="@infoMessage" />
+
+    @if (waitingForTag)
+    {
+        <div class="card">
+            <div class="connecting">
+                <div class="spinner"></div>
+                <div>@L.T("tag.waiting_write")</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-block" style="margin-top: 10px;" @onclick="CancelWaiting">
+                <Blazicon Svg="Lucide.CircleX" /> @L.T("custom_tag.stop_waiting")
+            </button>
+        </div>
+    }
+
+    <div class="card">
+        <div class="section-title">@L.T("tag.prefill_section")</div>
+        <div class="stack">
+            <form class="field-row" @onsubmit="LookupBarcodeAsync" @onsubmit:preventDefault>
+                <FormField Label="@L.T("barcode.code_label")" Icon="Lucide.QrCode" HasValue="!string.IsNullOrEmpty(barcodeQuery)" OnClear="() => barcodeQuery = string.Empty">
+                    <input type="text" placeholder="EAN / UPC / SKU" @bind="barcodeQuery" />
+                </FormField>
+                <button type="submit" class="btn btn-outline" disabled="@(lookingUp || string.IsNullOrWhiteSpace(barcodeQuery))">
+                    <Blazicon Svg="Lucide.Search" /> @L.T("barcode.lookup_btn")
+                </button>
+            </form>
+
+            <form class="field-row no-label" @onsubmit="SearchCatalogAsync" @onsubmit:preventDefault>
+                <FormField Icon="Lucide.Search" HasValue="!string.IsNullOrEmpty(dbQuery)" OnClear="() => { dbQuery = string.Empty; dbResults = []; dbSearched = false; }">
+                    <input type="search" placeholder="@L.T("tag.db_search_placeholder")" @bind="dbQuery" />
+                </FormField>
+                <button type="submit" class="btn btn-accent-outline" disabled="@(searchingDb || string.IsNullOrWhiteSpace(dbQuery))">
+                    <Blazicon Svg="Lucide.Search" /> @L.T("common.search")
+                </button>
+            </form>
+
+            @if (dbResults.Count > 0)
+            {
+                <div class="search-results">
+                    @foreach (var item in dbResults)
+                    {
+                        <button type="button" class="search-result-item" @onclick="() => ApplyMatch(item)">
+                            <span class="accent-dot" style="background: @MatchSwatchCss(item); flex-shrink: 0;"></span>
+                            <div style="flex: 1; min-width: 0;">
+                                <div style="font-weight: 600;">@MatchLabel(item)</div>
+                                @if (!string.IsNullOrWhiteSpace(item.Source))
+                                {
+                                    <div class="small subtle">@item.Source</div>
+                                }
+                            </div>
+                        </button>
+                    }
+                </div>
+            }
+            else if (dbSearched)
+            {
+                <p class="small subtle">@L.T("tag.db_no_results")</p>
+            }
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="section-title">@L.T("barcode.details")</div>
+
+        <div class="form-grid">
+            <FormField Label="@L.T("barcode.brand")" Icon="Lucide.Tag"><input type="text" @bind="brand" @bind:event="oninput" /></FormField>
+            <FormField Label="@L.T("barcode.material")" Icon="Lucide.Package"><input type="text" @bind="material" @bind:event="oninput" /></FormField>
+            <FormField Label="@L.T("barcode.subtype")" Icon="Lucide.Tag"><input type="text" @bind="subtype" @bind:event="oninput" /></FormField>
+            <FormField Label="@L.T("barcode.color_name")" Icon="Lucide.Tag"><input type="text" @bind="colorName" /></FormField>
+
+            <ColorPickerField Label="@L.T("barcode.color_hex")"
+                              Placeholder="00AE42"
+                              AppendAlpha="false"
+                              Value="@colorHex"
+                              ValueChanged="v => colorHex = v ?? string.Empty"
+                              ColorNameSelected="n => { if (string.IsNullOrWhiteSpace(colorName)) colorName = n; }" />
+
+            @if (!compactNtag213)
+            {
+                <FormField Label="@L.T("barcode.temp_min")" Icon="Lucide.Hash"><input type="number" min="150" max="400" @bind="nozzleMin" /></FormField>
+                <FormField Label="@L.T("barcode.temp_max")" Icon="Lucide.Hash"><input type="number" min="150" max="400" @bind="nozzleMax" /></FormField>
+            }
+
+            <FormField Label="@L.T("barcode.label_weight")" Icon="Lucide.Weight"><input type="number" min="50" step="50" @bind="labelWeight" /></FormField>
+        </div>
+
+        <div class="toggle-list" style="margin-top: 12px;">
+            <ToggleRow Title="@L.T("tag.ntag213_mode")" Description="@L.T("tag.ntag213_desc")" @bind-Value="compactNtag213" />
+            @if (IsBambuddy)
+            {
+                <ToggleRow Title="@L.T("tag.create_in_bambuddy")" Description="@L.T("tag.create_in_bambuddy_desc")" @bind-Value="alsoCreateInBambuddy" />
+            }
+        </div>
+
+        <div style="margin-top: 10px;">
+            <span class="pill @SizePillKind" style="white-space: normal; line-height: 1.35;">
+                <Blazicon Svg="Lucide.Nfc" /> @SizeStatusText
+            </span>
+        </div>
+
+        <div style="margin-top: 14px;">
+            <button type="button" class="btn btn-primary btn-block" disabled="@waitingForTag" @onclick="StartWriteTag">
+                <Blazicon Svg="Lucide.Nfc" /> @L.T("tag.write_btn")
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string brand = "Generic";
+    private string material = "PLA";
+    private string? subtype;
+    private string? colorName;
+    private string colorHex = "00AE42";
+    private int? nozzleMin = 190;
+    private int? nozzleMax = 230;
+    private int labelWeight = 1000;
+    private bool compactNtag213;
+    private bool alsoCreateInBambuddy = true;
+
+    private string barcodeQuery = string.Empty;
+    private string dbQuery = string.Empty;
+    private List<BarcodeFilamentMatch> dbResults = [];
+    private bool searchingDb;
+    private bool dbSearched;
+    private bool lookingUp;
+
+    private bool waitingForTag;
+    private string? errorMessage;
+    private string? successMessage;
+    private string? infoMessage;
+
+    private bool IsBambuddy => Settings.Current.InventoryBackend == InventoryBackend.Bambuddy;
+
+    private string ColorPickerValue
+    {
+        get { var r = (colorHex ?? "FFFFFF").Trim().TrimStart('#'); return r.Length >= 6 && r[..6].All(Uri.IsHexDigit) ? $"#{r[..6]}" : "#FFFFFF"; }
+        set { var h = (value ?? "#FFFFFF").Trim().TrimStart('#').ToUpperInvariant(); if (h.Length == 6) colorHex = h; }
+    }
+
+    private OpenSpoolPayload CurrentPayload => OpenSpoolTagHelper.CreatePayload(material, colorHex, brand, nozzleMin, nozzleMax, subtype, compactForNtag213: compactNtag213);
+    private int EstimatedBytes => OpenSpoolTagHelper.EstimateNdefBytes(CurrentPayload);
+    private bool FitsNtag213 => EstimatedBytes <= OpenSpoolTagHelper.Ntag213CapacityBytes;
+    private string SizePillKind => FitsNtag213 ? "success" : compactNtag213 ? "error" : "info";
+    private string SizeStatusText => FitsNtag213 ? L.T("tag.size_ok_213", EstimatedBytes) : compactNtag213 ? L.T("tag.size_too_large", EstimatedBytes) : L.T("tag.size_ok_215", EstimatedBytes);
+
+    protected override void OnInitialized() => Scanner.TagWriteCompleted += OnWriteCompleted;
+
+    private async Task LookupBarcodeAsync()
+    {
+        lookingUp = true; errorMessage = null; infoMessage = null;
+        try
+        {
+            var src = Settings.Current.FilamentCatalogSource;
+            var match = await CatalogService.LookupBarcodeAsync(barcodeQuery.Trim(), src);
+            if (match != null) { ApplyMatch(match); infoMessage = L.T("barcode.found", match.Source ?? src.DisplayName()); }
+            else infoMessage = L.T("barcode.not_found");
+        }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { lookingUp = false; }
+    }
+
+    private async Task SearchCatalogAsync()
+    {
+        searchingDb = true; errorMessage = null;
+        try { dbResults = await CatalogService.SearchCatalogAsync(dbQuery, Settings.Current.FilamentCatalogSource, 20); dbSearched = true; }
+        catch (Exception ex) { errorMessage = ex.Message; }
+        finally { searchingDb = false; }
+    }
+
+    private void ApplyMatch(BarcodeFilamentMatch m)
+    {
+        if (!string.IsNullOrWhiteSpace(m.Brand)) brand = m.Brand;
+        if (!string.IsNullOrWhiteSpace(m.Material)) material = m.Material;
+        subtype = m.Subtype; colorName = m.ColorName;
+        if (!string.IsNullOrWhiteSpace(m.Rgba)) { var c = m.Rgba.Trim().TrimStart('#'); colorHex = c.Length >= 6 ? c[..6].ToUpperInvariant() : c.ToUpperInvariant(); }
+        nozzleMin = m.NozzleTempMin ?? nozzleMin; nozzleMax = m.NozzleTempMax ?? nozzleMax;
+        labelWeight = m.LabelWeight > 0 ? m.LabelWeight : 1000;
+        dbResults = []; dbSearched = false; dbQuery = string.Empty;
+    }
+
+    private void StartWriteTag()
+    {
+        errorMessage = null; successMessage = null; infoMessage = null;
+        var payload = CurrentPayload;
+        BarcodeFilamentMatch? toCreate = null;
+        if (IsBambuddy && alsoCreateInBambuddy)
+        {
+            toCreate = new BarcodeFilamentMatch
+            {
+                Brand = brand.Trim(), Material = material.Trim(), Subtype = string.IsNullOrWhiteSpace(subtype) ? null : subtype.Trim(),
+                ColorName = string.IsNullOrWhiteSpace(colorName) ? $"#{payload.ColorHex}" : colorName.Trim(),
+                Rgba = $"{payload.ColorHex}FF", LabelWeight = labelWeight > 0 ? labelWeight : 1000,
+                CoreWeight = Settings.Current.DefaultEmptyWeight, NozzleTempMin = nozzleMin, NozzleTempMax = nozzleMax
+            };
+        }
+        waitingForTag = true;
+        Scanner.BeginStandaloneTagWrite(payload, toCreate, Settings.Current.DefaultLocation);
+    }
+
+    private void CancelWaiting() { waitingForTag = false; Scanner.CancelTagWrite(); }
+
+    private void OnWriteCompleted(bool ok, string msg) => _ = InvokeAsync(() =>
+    {
+        waitingForTag = false;
+        if (ok) { successMessage = msg; errorMessage = null; Toasts.Show(msg, ToastKind.Success); }
+        else { errorMessage = msg; Toasts.Show(msg, ToastKind.Error, true); }
+        StateHasChanged();
+    });
+
+    private static string MatchSwatchCss(BarcodeFilamentMatch m) { var r = (m.Rgba ?? "").Trim().TrimStart('#'); return r.Length >= 6 && r[..6].All(Uri.IsHexDigit) ? $"#{r[..6]}" : "#64748B"; }
+    private static string MatchLabel(BarcodeFilamentMatch m) => string.Join(" ", new[] { m.Brand, m.Material, m.Subtype, m.ColorName }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    public void Dispose()
+    {
+        Scanner.TagWriteCompleted -= OnWriteCompleted;
+        if (waitingForTag) Scanner.CancelTagWrite();
+    }
+}

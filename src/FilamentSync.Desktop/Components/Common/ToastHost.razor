@@ -1,0 +1,21 @@
+@implements IDisposable
+@inject DesktopToastService Toasts
+
+@if (Toasts.Items.Count > 0)
+{
+    <div class="toasts" role="status" aria-live="polite">
+        @foreach (var toast in Toasts.Items)
+        {
+            <div class="toast @toast.Kind.ToString().ToLowerInvariant()">
+                <Blazicon Svg="@(toast.Kind == ToastKind.Error ? Lucide.CircleExclamationPoint : toast.Kind == ToastKind.Success ? Lucide.CircleCheck : Lucide.Info)" />
+                <span>@toast.Text</span>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    protected override void OnInitialized() => Toasts.Changed += OnChanged;
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Toasts.Changed -= OnChanged;
+}

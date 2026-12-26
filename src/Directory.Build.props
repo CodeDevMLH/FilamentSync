@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <!-- Single source of truth for FilamentSync version across Android APK, Windows EXE, Linux binary & Gitea Releases -->
+    <FilamentSyncVersion>1.3.10</FilamentSyncVersion>
+    <FilamentSyncVersionCode>10310</FilamentSyncVersionCode>
+
+    <Version>$(FilamentSyncVersion)</Version>
+    <FileVersion>$(FilamentSyncVersion).0</FileVersion>
+    <AssemblyVersion>$(FilamentSyncVersion).0</AssemblyVersion>
+    <InformationalVersion>$(FilamentSyncVersion)</InformationalVersion>
+
+    <ApplicationDisplayVersion>$(FilamentSyncVersion)</ApplicationDisplayVersion>
+    <ApplicationVersion>$(FilamentSyncVersionCode)</ApplicationVersion>
+  </PropertyGroup>
+</Project>

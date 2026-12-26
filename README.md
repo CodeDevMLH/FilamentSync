@@ -47,9 +47,11 @@
 
 ### Demo Video
 
-<video src="pictures/demo.mp4" controls muted playsinline width="1080">
+<video src="https://github.com/user-attachments/assets/5d51eb9a-cee5-4c56-938d-3b22ff5c5ac7" controls muted playsinline width="1080">
   Browser or Markdown viewer does not support inline video playback.
 </video>
+
+
 
 ### Mobile (Android)
 

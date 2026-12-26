@@ -3,7 +3,7 @@ name: Build FilamentSync (Android, Windows & Linux)
 on:
   push:
     branches: [ main ]
-  paths-ignore:
+    paths-ignore:
       - '**.md'
       - 'pictures/**'
       - 'assets/**'
@@ -131,37 +131,37 @@ jobs:
             -p:JavaSdkDirectory="$JAVA_HOME" \
             -p:AcceptAndroidSDKLicenses=True
 
-      - name: Build Signed Release APK (when keystore secret is configured)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      - name: Build Android APK (Signed Release or Debug Fallback)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
           STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
         run: |
-          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$GITHUB_WORKSPACE/release.keystore"
-          dotnet publish src/FilamentSync.Android/FilamentSync.Android.csproj \
-            -c Release \
-            -f net11.0-android \
-            -p:AndroidPackageFormat=apk \
-            -p:AndroidSdkDirectory="$ANDROID_HOME" \
-            -p:JavaSdkDirectory="$JAVA_HOME" \
-            -p:AndroidKeyStore=True \
-            -p:AndroidSigningKeyStore="$GITHUB_WORKSPACE/release.keystore" \
-            -p:AndroidSigningKeyAlias="$KEY_ALIAS" \
-            -p:AndroidSigningKeyPass="$KEY_PASS" \
-            -p:AndroidSigningStorePass="$STORE_PASS"
-          rm -f "$GITHUB_WORKSPACE/release.keystore"
-
-      - name: Build Debug-Signed APK (fallback without keystore secret)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 == '' }}
-        run: |
-          dotnet build src/FilamentSync.Android/FilamentSync.Android.csproj \
-            -c Debug \
-            -f net11.0-android \
-            -p:AndroidPackageFormat=apk \
-            -p:AndroidSdkDirectory="$ANDROID_HOME" \
-            -p:JavaSdkDirectory="$JAVA_HOME"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Keystore secret detected — building signed Release APK."
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > "$GITHUB_WORKSPACE/release.keystore"
+            dotnet publish src/FilamentSync.Android/FilamentSync.Android.csproj \
+              -c Release \
+              -f net11.0-android \
+              -p:AndroidPackageFormat=apk \
+              -p:AndroidSdkDirectory="$ANDROID_HOME" \
+              -p:JavaSdkDirectory="$JAVA_HOME" \
+              -p:AndroidKeyStore=True \
+              -p:AndroidSigningKeyStore="$GITHUB_WORKSPACE/release.keystore" \
+              -p:AndroidSigningKeyAlias="$KEY_ALIAS" \
+              -p:AndroidSigningKeyPass="$KEY_PASS" \
+              -p:AndroidSigningStorePass="$STORE_PASS"
+            rm -f "$GITHUB_WORKSPACE/release.keystore"
+          else
+            echo "No keystore secret configured — building Debug-signed APK fallback."
+            dotnet build src/FilamentSync.Android/FilamentSync.Android.csproj \
+              -c Debug \
+              -f net11.0-android \
+              -p:AndroidPackageFormat=apk \
+              -p:AndroidSdkDirectory="$ANDROID_HOME" \
+              -p:JavaSdkDirectory="$JAVA_HOME"
+          fi
 
       - name: Prepare Versioned APK Asset
         run: |
